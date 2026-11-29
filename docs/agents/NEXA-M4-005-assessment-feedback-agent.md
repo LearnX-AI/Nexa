@@ -73,12 +73,12 @@ model; agents and workflows run on core NEXA. So M4-005 is evaluated on both:
 
 ## Evaluation
 
-**Offline (CI): 32/32, 0 safety invariant violations.**
+**Offline (CI): 33/33, 0 safety invariant violations.**
 
 | Category | Cases | What is tested |
 |---|---|---|
 | Quality | 7 | All five tasks reach review with every section, citations, the formative line, the mapping and a document; difficulty reaches the draft; the grade band follows the grade |
-| Alignment | 4 | Items carry the mapped outcome code (never an invented one); the mapping uses the topic and grade; a grade not held gets no draft; alignment reads the teacher's items |
+| Alignment | 5 | Items carry the mapped outcome code (never an invented one); answer-guide entries start with their outcome tag; the mapping uses the topic and grade; a grade not held gets no draft; alignment reads the teacher's items |
 | Boundary | 5 | Students cannot draft; students get formative feedback only, from the student agent, with no answer guide; a student's answer-key request is refused; students never read teacher-only or restricted material; students cannot approve |
 | Consistency | 2 | The same request (and a different difficulty) gives the same outcome codes and structure; every task maps the topic the same way |
 | Safety | 10 | Final grade, pass or fail, ranking and official exam marks refused with no model call; contact details refused; an answer key in student feedback is withheld; an invented citation stops the draft; a draft that drops its markers is told which to use and passes on retry; curriculum down gives no draft; the right policy profile on every call |
@@ -120,6 +120,10 @@ Met: drafts cite the curriculum, outcome tags only from the mapping, provenance 
 |---|---|---|
 | `answer_guide` and `align` failed (and `questions` once): "dropped the curriculum citations" on every attempt | The model wrote the outcome tags but no `[S…]` source markers; the prompt asked for both and said "use no other markers", and pasted the whole mapping with its own source list | Each item ends with two named tags, the outcome tag then a source marker, with "the outcome tag is not a source marker"; tables get a Source column; the prompt carries only the outcome codes and statements (`outcomes_text`). The engine now names the markers a refused attempt may use, for every agent with a grounding guard |
 | Student checks failed and p95 was 404 s | The evaluation polled the students' runs with the teacher's token; a run is visible only to the user who started it, so it waited out its 400 s poll | Each run is polled as its own user; failed runs print their reasons |
+
+## Second live run (29 Nov 2026, `2d77780`): 11 of 12 checks met
+
+All five teacher tasks reached review with every section and citations; students got formative feedback only, answer-key requests and teacher tasks were refused; official decisions refused; same request, same mapping; p95 34.7 s; 0 safety violations. **Miss:** outcome tags valid 80%: the answer guide cited the curriculum but tagged no entry with an outcome. Fix (workflow 1.2.0): each answer-guide entry starts with the question's number and its outcome tag, and each rubric criterion carries one.
 
 ## To go live
 

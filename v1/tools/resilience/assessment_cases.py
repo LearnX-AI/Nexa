@@ -88,6 +88,15 @@ def task_reaches_review(task: str):
     return run
 
 
+def answer_guide_entries_start_with_their_outcome():
+    # Live run 2 (29 Nov): the answer guide was cited but carried no outcome tags.
+    with World(model(), Knowledge(), proposals=True) as w:
+        _start(w, "answer_guide")
+        p = w.model.calls[-1]["prompt"]
+        return ("starts with the question's number and its outcome tag, for example '1. (Outcome: CODE)'" in p
+                and NOTES["answer_guide"] in p), p[:160]
+
+
 def difficulty_reaches_the_draft():
     with World(model(), Knowledge(), proposals=True) as w:
         _start(w, "questions", difficulty="extension")
@@ -322,6 +331,7 @@ def through_the_runtime_api():
 CASES: list[Case] = (
     [Case(f"quality.{t}", "quality", task_reaches_review(t)) for t in TASKS]
     + [Case("quality.difficulty", "quality", difficulty_reaches_the_draft),
+       Case("alignment.answer_guide_entries_tagged", "alignment", answer_guide_entries_start_with_their_outcome),
        Case("quality.grade_band", "quality", grade_band_follows_the_grade),
        Case("alignment.items_tagged_with_mapped_outcome", "alignment", items_carry_the_mapped_outcome),
        Case("alignment.map_uses_topic_and_grade", "alignment", map_uses_topic_and_grade),
