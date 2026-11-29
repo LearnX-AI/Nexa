@@ -449,7 +449,8 @@ async def curriculum_map(args: dict[str, Any], call: Call) -> dict[str, Any]:
     lines.append("- Sources: " + "; ".join(f"{s['title']} ({s['source_type']})" for s in
                                            (_src(h) for h in same[:3])))
     lines += [f"- Note: {n}" for n in notes]
+    outcomes_text = "\n".join(f"{o['code']}: {o['statement']}" for o in outcomes) or "none found"
     return {"status": "mapped", "grade": grade, "subject": subj, "unit": unit, "topic": topic,
-            "outcomes": outcomes, "also_grades": also, "confidence": confidence, "agreement": agreement,
+            "outcomes": outcomes, "outcomes_text": outcomes_text, "also_grades": also, "confidence": confidence, "agreement": agreement,
             "sources": [_src(h) for h in same[:5]], "official_sources": [_src(h) for h in official[:3]],
             "note": " ".join(notes) or None, "text": "\n".join(lines)}

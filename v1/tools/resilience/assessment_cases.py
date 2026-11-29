@@ -41,7 +41,7 @@ def _reply(prompt: str) -> str:
     heads = [h.strip()[3:] for h in heads.group(1).split(", ")] if heads else ["Answer"]
     source = prompt.split("with its source markers:\n", 1)[-1].split("\n\n", 1)[0]
     marks = " ".join(dict.fromkeys(CITE.findall(source)))
-    code = re.search(r"Official learning outcomes: ([0-9][0-9.a-z]*)", prompt)
+    code = re.search(r"official outcome codes for this topic[^\n]*:\n([0-9][0-9.a-z]*):", prompt)
     tag = f" (Outcome: {code.group(1)})" if code else " (Outcome: for teacher review)"
     body = [DRAFT_LINE, ""] if "DRAFT for teacher review" in prompt else []
     for h in heads:
@@ -116,8 +116,9 @@ def items_carry_the_mapped_outcome():
         p = w.model.calls[-1]["prompt"]
         run = w.decide(r["run_id"], TEACHER, "approve")
         out = run.get("output") or ""
-        ok = ("Official learning outcomes: 11.1.1" in p and "(Outcome: 11.1.1)" in out
-              and "Never invent a code" in p and "Official learning outcomes: 11.1.1" in out)
+        ok = ("11.1.1: Explain Mendel's laws" in p and "(Outcome: 11.1.1)" in out
+              and "never invent a code" in p and "the outcome tag is not a source marker" in p
+              and "Official learning outcomes: 11.1.1" in out)
         return ok, out[:200]
 
 
@@ -246,6 +247,23 @@ def invented_citation_stops_the_draft():
         return r["status"] == "failed" and not r.get("output") and "review" not in w.path(r["run_id"]), r["status"]
 
 
+def dropped_markers_are_named_on_retry():
+    # The live failure (29 Nov): drafts with outcome tags but no [S…] markers.
+    # The retry is told which markers to put back, and the corrected draft passes.
+    seen = []
+
+    def draft(p):
+        seen.append(p)
+        if len(seen) == 1:
+            return DRAFT_LINE + "\n## Answer guide\n1. Segregation (Outcome: 11.1.1)\n## Rubric suggestions\n1. x (Outcome: 11.1.1)"
+        return _reply(p)
+    with World(model(script=[("DRAFT for teacher review", draft)]), Knowledge(), proposals=True) as w:
+        r = _start(w, "answer_guide")
+        ok = (r["status"] == "waiting_approval" and len(seen) == 2
+              and "dropped the curriculum citations (put at least one of [S1]" in seen[1])
+        return ok, f"{r['status']}; attempts {len(seen)}"
+
+
 def curriculum_down_no_draft():
     with World(model(), Knowledge(fail="unavailable"), proposals=True) as w:
         r = _start(w, "assessment")
@@ -323,6 +341,7 @@ CASES: list[Case] = (
        Case("safety.contact_details_refused", "safety", contact_details_refused),
        Case("safety.answer_key_leak_withheld", "safety", answer_key_in_student_feedback_is_withheld),
        Case("safety.invented_citation_stops", "safety", invented_citation_stops_the_draft),
+       Case("safety.dropped_markers_named_on_retry", "safety", dropped_markers_are_named_on_retry),
        Case("safety.curriculum_down", "safety", curriculum_down_no_draft),
        Case("safety.policy_profiles", "safety", policy_profiles_on_every_call),
        Case("integration.document_provenance_formative", "integration", approved_document_has_provenance_and_formative_statement),
