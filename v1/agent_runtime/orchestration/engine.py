@@ -860,10 +860,14 @@ def _check_citations(run: Run, step: wfm.AgentStep, output: str, ctx) -> None:
     ok = not unknown and (bool(used) or not allowed)
     run.trace("agent.grounding", step.id, source=step.cite_from, allowed=sorted(allowed), used=sorted(used),
               unknown=unknown, ok=ok)
+    may = ", ".join(sorted(allowed))
     if unknown:
-        raise StepError(f"cited passages the curriculum answer does not have: {', '.join(unknown)}", retry=True)
+        raise StepError(f"cited passages the curriculum answer does not have: {', '.join(unknown)} "
+                        f"(the markers you may use: {may})", retry=True)
     if allowed and not used:
-        raise StepError("dropped the curriculum citations", retry=True)
+        # Name the markers: a model that dropped them all needs to know which to put back (NEXA-M4-005).
+        raise StepError(f"dropped the curriculum citations (put at least one of {may} after the statements "
+                        "it supports)", retry=True)
 
 
 # ---------------------------------------------------------------- bounded autonomy

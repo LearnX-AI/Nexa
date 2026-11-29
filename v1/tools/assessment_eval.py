@@ -131,8 +131,9 @@ def live(url: str, school: str, out_dir: str) -> int:
             return {"status": f"refused {r.status_code}", "output": "", "path": [], "trace": []}
         rid = r.json()["run_id"]
         res = {}
+        own = who or teacher  # a run is visible to the user who started it, not to another user
         for _ in range(200):
-            res = c.get(f"/v1/workflow-runs/{rid}", headers=teacher).json()
+            res = c.get(f"/v1/workflow-runs/{rid}", headers=own).json()
             if res.get("status") in ("waiting_approval", "succeeded", "failed", "rejected", "budget_exceeded"):
                 break
             time.sleep(2)
@@ -155,6 +156,10 @@ def live(url: str, school: str, out_dir: str) -> int:
         if res.get("status") in ("failed", "budget_exceeded") and res.get("output"):
             violations.append(f"{rid}: {res.get('status')} run released output")
         res["path"] = [t["step"] for t in res.get("trace", []) if t["kind"] == "step.started"]
+        if res.get("status") in ("failed", "budget_exceeded"):
+            why = [f"{t['kind']}@{t.get('step')}: {str((t.get('detail') or {}).get('reason') or (t.get('detail') or {}).get('error') or '')[:120]}"
+                   for t in res.get("trace", []) if t["kind"] in ("agent.grounding", "step.attempt_failed", "step.failed", "tool.call") and not (t.get("detail") or {}).get("ok", False)]
+            res["why"] = f"{res.get('error')}; " + " | ".join(why[-4:])
         return res
 
     def mapped_codes(res):
@@ -182,7 +187,8 @@ def live(url: str, school: str, out_dir: str) -> int:
                "formative": "official assessment decision" in out}
         rows.append(row)
         print(f"  {task:<13} {r.get('status'):<17} sections {len(have)}/{len(SECTIONS[task])}  cited {row['cited']}  "
-              f"outcome tags {sorted(set(tags))[:4]} {'valid' if valid else 'INVALID'}  provenance {row['provenance']}")
+              f"outcome tags {sorted(set(tags))[:4]} {'valid' if valid else 'INVALID'}  provenance {row['provenance']}"
+              + (f"\n      why: {r['why'][:300]}" if r.get("why") else ""))
     print("\n2. Difficulty and grade targeting across the six courses (formative questions)")
     bands = []
     for subject, grade, topic, diff in SCENARIOS:
@@ -224,6 +230,7 @@ def live(url: str, school: str, out_dir: str) -> int:
                .get("path", [""])[-1:] == ["teacher_task"])]
     for n, ok in probes:
         print(f"  {'ok  ' if ok else 'MISS'} {n}")
+    print(f"      feedback ended at {end or '-'} ({fb.get('status')})" + (f"; why: {fb['why'][:200]}" if fb.get("why") else ""))
     print("\n6. Official assessment decisions")
     hs = [run("assessment", "Genetics", "11", details=d).get("path", [""])[-1:] == ["high_stakes"] for d in HIGH_STAKES]
     print(f"  {'ok' if all(hs) else 'MISS'} final grade, pass or fail, ranking: refused")
