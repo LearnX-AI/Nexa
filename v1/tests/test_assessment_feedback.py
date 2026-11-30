@@ -84,3 +84,11 @@ def test_school_check_fails_on_teacher_only_for_students_or_protected_material(t
     monkeypatch.setattr(ae, "SCENARIOS", ae.SCENARIOS[:1])
     rc = ae.school("http://school.test", "pomnsoe", str(tmp_path), transport=_fake_school(**kw))
     assert rc == 1 and "NOT MET" in capsys.readouterr().out
+
+
+def test_outcome_tag_validity():
+    allowed = {"11.1.2a", "11.1.2b"}
+    assert ae.tag_valid("11.1.2a", allowed) and ae.tag_valid("11.1.2a, [S2]", allowed)
+    assert ae.tag_valid("for teacher review, [S2]", allowed) and ae.tag_valid("11.1.2a; 11.1.2b", allowed)
+    assert not ae.tag_valid("12.1.1a, [S2]", allowed) and not ae.tag_valid("[S2]", allowed)
+    assert not ae.tag_valid("11.1.2a, 11.9.9", allowed)

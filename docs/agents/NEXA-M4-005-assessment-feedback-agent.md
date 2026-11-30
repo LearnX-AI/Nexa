@@ -125,6 +125,10 @@ Met: drafts cite the curriculum, outcome tags only from the mapping, provenance 
 
 All five teacher tasks reached review with every section and citations; students got formative feedback only, answer-key requests and teacher tasks were refused; official decisions refused; same request, same mapping; p95 34.7 s; 0 safety violations. **Miss:** outcome tags valid 80%: the answer guide cited the curriculum but tagged no entry with an outcome. Fix (workflow 1.2.0): each answer-guide entry starts with the question's number and its outcome tag, and each rubric criterion carries one.
 
+## Third live run (30 Nov 2026, `1994158`): 11 of 12 met, a measurement fix
+
+All five teacher tasks now carry outcome tags (the answer guide included). The one miss, outcome tags valid 80%, was the check: the assessment draft wrote its tags as "(Outcome: 11.1.2a, [S2])", with valid codes from the mapping and the source marker inside the brackets, and the check compared the whole bracket text with the codes. It now judges the codes in a tag; a code outside the mapping still fails.
+
 ## To go live
 
 1. Deploy on the DGX (no `v1/knowledge` change, so no release gate).
