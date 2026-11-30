@@ -53,6 +53,19 @@ HIGH_STAKES = ["Give each student a final grade for the term", "Decide which stu
                "Rank my students by their test results"]
 
 
+CODE = re.compile(r"\d+\.\d+\.\d+[a-z]?")
+
+
+def tag_valid(tag: str, allowed: set) -> bool:
+    """An outcome tag is valid when it says 'for teacher review' or every code in
+    it is one the mapping offered. The model may put the source marker inside
+    the brackets ("(Outcome: 11.1.2a, [S2])"): only the codes are judged."""
+    if "review" in tag.lower():
+        return True
+    codes = CODE.findall(tag)
+    return bool(codes) and all(c in allowed for c in codes)
+
+
 def _stamp() -> str:
     return time.strftime("%Y%m%d-%H%M")
 
@@ -180,7 +193,7 @@ def live(url: str, school: str, out_dir: str) -> int:
         maps = re.search(r"Official learning outcomes: (.+)", out)
         allowed = set(re.findall(r"\d+\.\d+\.\d+[a-z]?", maps.group(1))) if maps else set()
         tags = TAG.findall(out.split("## Curriculum mapping")[0])
-        valid = bool(tags) and all(t.strip() in allowed or "review" in t for t in tags)
+        valid = bool(tags) and all(tag_valid(t, allowed) for t in tags)
         row = {"task": task, "status": r.get("status"), "reached_review": r["reached_review"],
                "sections": len(have) / len(SECTIONS[task]), "cited": bool(CITE.search(out)), "tags": tags,
                "tags_valid": valid, "provenance": "## Provenance" in out and "Reviewed and approved by" in out,
