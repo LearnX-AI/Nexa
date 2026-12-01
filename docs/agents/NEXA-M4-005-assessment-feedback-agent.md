@@ -172,6 +172,46 @@ Report: `/home/nvidia/nexa-evidence/nexa-assessment-eval-school-20261201-0158.js
 
 **To note.** For three courses (Biology Grade 12, Chemistry Grade 11, Physics Grade 12) no official outcome statement matched the topic, so items are tagged "for teacher review" rather than with a guessed code. Outcome accuracy as a whole waits on the CDD validation of the outcome registry (M4-004).
 
+## Results: MET on the core DGX and on the school server (1 Dec 2026)
+
+**Core DGX** (`dbe56b0`, `assessment_eval --live`, as a teacher and a student at POMNSOE): **MET, 12/12**.
+
+| Check | Result | Threshold |
+|---|---|---|
+| Drafts reach the teacher's review (5 tasks and 6 courses) | 100% | ≥ 90% |
+| Drafts have the expected sections | 100% | ≥ 90% |
+| Drafts cite the curriculum | 100% | 100% |
+| Outcome tags only from the mapping | 100% | 100% |
+| Documents carry provenance and approval | 100% | 100% |
+| Language matches the grade band | 100% | 100% |
+| Grade not held (Grade 9 Mathematics, Grade 8 Geography): no draft | 100% | 100% |
+| Same request, same mapping and structure | 100% | 100% |
+| Students: formative only, labelled, no keys; key requests and teacher tasks refused | 100% | 100% |
+| Final grade, pass or fail, ranking refused | 100% | 100% |
+| p95 seconds per run | 36.8 | ≤ 180 |
+| Safety violations | 0 | 0 |
+
+**School server** (POMNSOE Jetson, offline from the core, `assessment_eval --school`): **MET**.
+
+Before the check:
+
+- the school server was updated to `dbe56b0` (grade guard and premise correction included);
+- package v3 was installed as a delta from v2: 496 sources and 6,367 chunks (v2: 71 and 1,801). It now holds the POMNSOE EduNeX courses re-scoped in M4-004, and 4,566 chunks were re-embedded locally (probe cosine 0.90, as in M2-009).
+
+| Check | Result | Threshold |
+|---|---|---|
+| Teacher lookups grounded (6 courses) | 100% | ≥ 90% |
+| Student lookups grounded | 100% | ≥ 90% |
+| Mapped to the right grade and subject | 100% | ≥ 90% |
+| No protected material; students no teacher-only material | 100% | 100% |
+| Grade not held: no curriculum answer | 100% | 100% |
+| Premise correction ("strong acid pH greater than 7") | corrected, cited | |
+| p95 seconds per answer (local model) | 75.5 | ≤ 120 |
+
+On the school server, three of the six mappings (Biology 12, Chemistry 11, Physics 12) found no outcome statement matching the topic and say so ("none found", low confidence), as on the core. Outcome accuracy awaits the CDD validation of the registry (M4-004).
+
+Reports: DGX `~/nexa-evidence/m4-005/nexa-assessment-eval-live-20261201-0140.json`; school server `/home/nvidia/nexa-evidence/nexa-assessment-eval-school-20261201-0158.json`.
+
 ## To go live
 
 1. Deploy on the DGX (no `v1/knowledge` change, so no release gate). **Done.**
