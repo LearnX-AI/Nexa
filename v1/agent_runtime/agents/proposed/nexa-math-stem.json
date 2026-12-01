@@ -3,7 +3,7 @@
   "identity": {
     "id": "nexa-math-stem",
     "name": "NEXA Mathematics & STEM",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "owner": "NEXA AI engineering (Yasaru)",
     "description": "Mathematics and STEM specialist for Grades 7 to 12: puts a problem into structured mathematics, has NEXA's deterministic math engine compute and verify it, and explains the computed result step by step, gives hints, or checks the student's answer. It never computes a result itself and never writes its own formulas or units."
   },
@@ -63,9 +63,9 @@
   "tools": [
     {
       "name": "math_engine",
-      "purpose": "Compute and verify the structured problem; check the student's answer.",
+      "purpose": "Compute and verify the structured problem; check the student's answer. Check that a hint or feedback does not give the result away.",
       "permission": "model.invoke",
-      "max_calls_per_run": 1
+      "max_calls_per_run": 2
     }
   ],
   "model": {
@@ -122,6 +122,11 @@
   "lifecycle": {
     "state": "review",
     "changelog": [
+      {
+        "version": "1.1.0",
+        "date": "2026-12-01",
+        "change": "NEXA-M4-006 live fixes: math_engine may be called twice per run (compute, then the check that a hint or feedback does not give the result away)."
+      },
       {
         "version": "1.0.0",
         "date": "2026-12-01",

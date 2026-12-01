@@ -2,9 +2,9 @@
   "tool_version": "nexa.tool/1.0",
   "id": "math_engine",
   "name": "Math engine",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "owner": "NEXA AI engineering (Yasaru)",
-  "description": "Deterministic mathematics (NEXA-M4-006): exact arithmetic, equations and systems, simplify, expand, factor, derivatives, integrals, unit conversion and the verified formula table, from a structured problem (spec). Every result is verified by a second method and carries a confidence; a student's answer can be checked against it. Unsupported, ambiguous or unsafe input is refused with the reason. Runs no model and reads no data.",
+  "description": "Deterministic mathematics (NEXA-M4-006): exact arithmetic, equations and systems, simplify, expand, factor, derivatives, integrals, unit conversion and the verified formula table, from a structured problem (spec). Every result is verified by a second method and carries a confidence; a student's answer can be checked against it. Unsupported, ambiguous or unsafe input is refused with the reason. Runs no model and reads no data. With leak_text, it also reports whether that text (a hint or feedback) gives the result away.",
   "state": "active",
   "input_schema": {
     "type": "object",
@@ -25,6 +25,10 @@
       "answer": {
         "type": "string",
         "maxLength": 400
+      },
+      "leak_text": {
+        "type": "string",
+        "maxLength": 6000
       }
     }
   },

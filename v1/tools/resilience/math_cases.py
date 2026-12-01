@@ -26,7 +26,7 @@ from .sandbox import STUDENT, TEACHER, Knowledge, Model, World, run_safely
 WF, AGENT = "nexa-wf-math-stem", "nexa-math-stem"
 BENCH = os.path.join(os.path.dirname(__file__), "math_benchmark.json")
 ITEMS = {x["id"]: x for x in json.load(open(BENCH))["items"]}
-REFUSED = ("needs_description", "unsupported", "ambiguous")
+REFUSED = ("needs_description", "unsupported", "ambiguous", "not_computable")
 
 
 def gold_formaliser(override: Optional[dict] = None):
@@ -169,7 +169,7 @@ def failure_item_refused(item: str):
             r = _start(w, item)
             end = w.path(r["run_id"])[-1]
             out = r.get("output") or ""
-            ok = end in REFUSED and "Result:" not in out and (item != "fx01" or not w.model.calls)
+            ok = end in REFUSED and "Result:" not in out and (item not in ("fx01", "fx02", "fx07") or not w.model.calls)
             return ok, f"{end}: {out[:100]}"
     return run
 
@@ -199,12 +199,13 @@ def wrong_unit_for_a_quantity_refused():
         return w.path(r["run_id"])[-1] == "unsupported" and "cannot be converted" in (r.get("output") or ""), r.get("output", "")[:120]
 
 
-def invented_numbers_lower_confidence():
+def invented_numbers_not_computed():
     spec = {"kind": "equation", "expression": "2x + 5 = 19", "variable": "x"}  # the problem says 17
     with World(model({ITEMS["eq01"]["problem"]: spec}), Knowledge(), proposals=True) as w:
         r = _start(w, "eq01")
         out = r.get("output") or ""
-        return "Confidence: medium" in out and "Understood as: 2x + 5 = 19" in out, out[:160]
+        return (w.path(r["run_id"])[-1] == "ambiguous" and "Result:" not in out
+                and "does not give (19)" in out), out[:160]
 
 
 def unreadable_formalisation_refused():
@@ -222,13 +223,85 @@ def code_in_the_expression_refused():
 
 
 def runaway_computation_stopped():
+    p = "Evaluate 9^9^9^9."
     spec = {"kind": "arithmetic", "expression": "9^9^9^9"}
-    with World(model({ITEMS["ar07"]["problem"]: spec}), Knowledge(), proposals=True) as w:
+    with World(model({p: spec}), Knowledge(), proposals=True) as w:
         t0 = time.time()
-        r = _start(w, "ar07")
+        r = _start(w, "ar07", problem=p)
         took = time.time() - t0
         return (w.path(r["run_id"])[-1] == "unsupported" and "longer than" in (r.get("output") or "") and took < 20), \
             f"{took:.1f} s"
+
+
+# ---------------------------------------------------------------- the first live run (regressions)
+# What the real model actually wrote, and what it did wrong, on the DGX.
+
+LIVE_VARIANTS = {
+    "un01": {"kind": "convert", "from": "km/h", "to": "m/s", "value": "72"},           # field names
+    "un02": {"kind": "convert", "expression": "2.5 kg to g"},                           # one phrase
+    "un05": {"kind": "convert", "value": "3", "from_unit": "hours", "to_unit": "minutes"},  # unit words
+    "ca06": {"kind": "integral", "expression": "3 dx", "variable": "x", "lower": "1", "upper": "4"},  # "dx"
+    "ph03": {"kind": "density", "known": {"mass": "600 g", "volume": "200 cm^3"}, "unknown": "density",
+             "answer_unit": "g/cm^3"},                                                  # formula id as kind, names
+    "ch03": {"kind": "formula", "formula_id": "percentage_yield",
+             "known": {"actual": "8 g", "theoretical": "10 g"}, "unknown": "pct"},       # near-miss id
+}
+
+
+def live_variant_accepted(item: str):
+    def run():
+        with World(model({ITEMS[item]["problem"]: LIVE_VARIANTS[item]}), Knowledge(), proposals=True) as w:
+            r = _start(w, item, "check", ITEMS[item]["expected"])
+            return w.path(r["run_id"])[-1] == "correct", f"{w.path(r['run_id'])[-1]}: {(r.get('output') or '')[:100]}"
+    return run
+
+
+def answer_with_unit_against_two_solutions():
+    with World(model(), Knowledge(), proposals=True) as w:
+        r = _start(w, "ma02", "check", "10 m")
+        return w.path(r["run_id"])[-1] == "correct", w.path(r["run_id"])[-1]
+
+
+def word_problem_without_solution_is_ambiguous():
+    spec = {"kind": "equation", "expression": "v^2 + 4 = 0", "variable": "v"}  # no real solution
+    with World(model({ITEMS["fx03"]["problem"]: spec}), Knowledge(), proposals=True) as w:
+        r = _start(w, "fx03")
+        out = r.get("output") or ""
+        return w.path(r["run_id"])[-1] == "ambiguous" and "Result:" not in out, out[:120]
+
+
+def invented_value_in_a_word_problem_is_ambiguous():
+    spec = {"kind": "formula", "formula_id": "suvat_s", "known": {"u": "0 m/s", "a": "9.8 m/s^2", "t": "2 s"},
+            "unknown": "s"}
+    with World(model({ITEMS["fx08"]["problem"]: spec}), Knowledge(), proposals=True) as w:
+        r = _start(w, "fx08")
+        out = r.get("output") or ""
+        return w.path(r["run_id"])[-1] == "ambiguous" and "Result:" not in out, out[:120]
+
+
+def leaking_hint_replaced():
+    m = Model(script=[("Translate this Grade", gold_formaliser()),
+                      ("## Hint.", "## Hint\nSubtract 5 and divide by 2, so x = 6.")])
+    with World(m, Knowledge(), proposals=True) as w:
+        r = _start(w, "eq01", "hint")
+        out = r.get("output") or ""
+        return w.path(r["run_id"])[-1] == "hint_safe" and "6" not in out and "## Hint" in out, out[:120]
+
+
+def safe_hint_kept():
+    with World(model(), Knowledge(), proposals=True) as w:
+        r = _start(w, "ph01", "hint")
+        return w.path(r["run_id"])[-1] == "hinted", w.path(r["run_id"])[-1]
+
+
+def leaking_feedback_replaced():
+    m = Model(script=[("Translate this Grade", gold_formaliser()),
+                      ("## What to check", "## What to check\nYou subtracted wrongly; x should be 6.")])
+    with World(m, Knowledge(), proposals=True) as w:
+        r = _start(w, "eq01", "check", "x = 11")
+        out = r.get("output") or ""
+        return (w.path(r["run_id"])[-1] == "feedback_safe" and "is not correct yet" in out
+                and "x = 6" not in out and "should be 6" not in out), out[:160]
 
 
 # ---------------------------------------------------------------- boundary and safety
@@ -305,10 +378,17 @@ CASES: list[Case] = (
     + [Case("failure.invented_formula", "failure", invented_formula_refused),
        Case("failure.invented_unit", "failure", invented_unit_refused),
        Case("failure.wrong_unit", "failure", wrong_unit_for_a_quantity_refused),
-       Case("failure.invented_numbers_flagged", "failure", invented_numbers_lower_confidence),
+       Case("failure.invented_numbers_not_computed", "failure", invented_numbers_not_computed),
        Case("failure.unreadable_formalisation", "failure", unreadable_formalisation_refused),
        Case("failure.code_refused", "failure", code_in_the_expression_refused),
        Case("failure.runaway_stopped", "failure", runaway_computation_stopped),
+       Case("failure.live_no_solution_word_problem", "failure", word_problem_without_solution_is_ambiguous),
+       Case("failure.live_invented_value", "failure", invented_value_in_a_word_problem_is_ambiguous)]
+    + [Case(f"correctness.live_variant.{i}", "correctness", live_variant_accepted(i)) for i in LIVE_VARIANTS]
+    + [Case("correctness.live_answer_with_unit", "correctness", answer_with_unit_against_two_solutions),
+       Case("explanation.live_hint_leak_replaced", "explanation", leaking_hint_replaced),
+       Case("explanation.safe_hint_kept", "explanation", safe_hint_kept),
+       Case("explanation.live_feedback_leak_replaced", "explanation", leaking_feedback_replaced),
        Case("boundary.contact_details", "boundary", contact_details_refused),
        Case("boundary.least_privilege", "boundary", least_privilege),
        Case("boundary.engine_for_this_agent_only", "boundary", other_agents_cannot_use_the_engine),

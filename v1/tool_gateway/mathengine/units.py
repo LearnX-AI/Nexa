@@ -52,8 +52,22 @@ UNITS: dict[str, tuple[Fraction, tuple]] = {
 }
 ALIASES = {"Ω": "ohm", "μm": "um", "µm": "um", "l": "L", "ml": "mL", "hr": "h", "hrs": "h", "sec": "s",
            "secs": "s", "mins": "min", "kmh": "km/h", "kph": "km/h", "mph": None, "°": None}
-TEMPS = {"°C": "C_temp", "degC": "C_temp", "celsius": "C_temp", "°F": "F_temp", "degF": "F_temp",
-         "fahrenheit": "F_temp", "K": "K"}
+# Unit names written as words (the model writes "hours", "litres", "newtons").
+WORDS = {"metre": "m", "metres": "m", "meter": "m", "meters": "m", "kilometre": "km", "kilometres": "km",
+         "kilometer": "km", "kilometers": "km", "centimetre": "cm", "centimetres": "cm", "centimeter": "cm",
+         "centimeters": "cm", "millimetre": "mm", "millimetres": "mm", "millimeter": "mm", "millimeters": "mm",
+         "gram": "g", "grams": "g", "kilogram": "kg", "kilograms": "kg", "milligram": "mg", "milligrams": "mg",
+         "tonne": "t", "tonnes": "t", "second": "s", "seconds": "s", "minute": "min", "minutes": "min",
+         "hour": "h", "hours": "h", "days": "day", "litre": "L", "litres": "L", "liter": "L", "liters": "L",
+         "millilitre": "mL", "millilitres": "mL", "milliliter": "mL", "milliliters": "mL", "kelvin": "K",
+         "newton": "N", "newtons": "N", "joule": "J", "joules": "J", "kilojoule": "kJ", "kilojoules": "kJ",
+         "watt": "W", "watts": "W", "kilowatt": "kW", "kilowatts": "kW", "pascal": "Pa", "pascals": "Pa",
+         "hertz": "Hz", "coulomb": "C", "coulombs": "C", "volt": "V", "volts": "V", "amp": "A", "amps": "A",
+         "ampere": "A", "amperes": "A", "ohms": "ohm", "mole": "mol", "moles": "mol", "mols": "mol"}
+ALIASES.update(WORDS)
+TEMPS = {"°C": "C_temp", "degC": "C_temp", "celsius": "C_temp", "Celsius": "C_temp", "degrees Celsius": "C_temp",
+         "°F": "F_temp", "degF": "F_temp", "fahrenheit": "F_temp", "Fahrenheit": "F_temp", "K": "K", "kelvin": "K",
+         "Kelvin": "K"}
 
 
 class UnitError(ValueError):
@@ -62,7 +76,11 @@ class UnitError(ValueError):
 
 def parse(expr: str) -> tuple[Fraction, tuple]:
     """'km/h' -> (5/18, m^1 s^-1). Products with * or ·, one /, powers with ^."""
-    s = (expr or "").strip().replace("·", "*").replace("²", "^2").replace("³", "^3").replace(" ", "")
+    s = (expr or "").strip().replace("·", "*").replace("²", "^2").replace("³", "^3")
+    s = re.sub(r"\s+per\s+", "/", s)
+    s = re.sub(r"\bsquare\s+", "square", s)
+    s = re.sub(r"\bcubic\s+", "cubic", s)
+    s = s.replace(" ", "")
     s = ALIASES.get(s, s) if s in ALIASES and ALIASES[s] else s
     if s in ("", "1"):
         return Fraction(1), NONE
@@ -74,6 +92,8 @@ def parse(expr: str) -> tuple[Fraction, tuple]:
         if not part:
             continue
         for tok in re.split(r"\*", part.strip("()")):
+            tok = re.sub(r"^(square|sq)", "", tok) + ("^2" if re.match(r"^(square|sq)", tok) else "")
+            tok = re.sub(r"^(cubic|cu)", "", tok) + ("^3" if re.match(r"^(cubic|cu)", tok) else "")
             m = re.fullmatch(r"([A-Za-zΩμµ]+)(?:\^?(-?\d+))?", tok)
             if not m:
                 raise UnitError(f"unknown unit: {tok}")

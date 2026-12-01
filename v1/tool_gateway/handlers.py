@@ -502,7 +502,8 @@ async def math_engine(args: dict[str, Any], call: Call) -> dict[str, Any]:
 
     from .mathengine import engine
     spec = engine.spec_from_text(args["spec"])
-    out = await asyncio.to_thread(engine.solve, spec, args.get("problem") or "", args.get("answer") or "")
+    out = await asyncio.to_thread(engine.solve, spec, args.get("problem") or "", args.get("answer") or "",
+                                  leak_text=args.get("leak_text") or "")
     out.pop("_raw", None)
     if out["status"] != "solved":
         why = out.get("reason") or "not supported"
