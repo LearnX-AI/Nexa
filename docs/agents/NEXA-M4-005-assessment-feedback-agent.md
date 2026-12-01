@@ -1,7 +1,7 @@
 # NEXA-M4-005: Assessment & Feedback Agent
 
-Status: **implemented; awaiting deployment, approval and the evaluations on
-the core DGX and the POMNSOE school server**. Owner: Yasaru.
+Status: **active on the core DGX (`dbe56b0`) and evaluated on the POMNSOE
+school server: both MET on 1 Dec 2026**. Owner: Yasaru.
 
 ## What it is
 
@@ -133,13 +133,50 @@ All five teacher tasks now carry outcome tags (the answer guide included). The o
 
 The alignment draft wrote "(Outcome: [S2])": a source marker where an outcome code belongs. Rather than tune the prompt again, `teaching_document` 1.2.0 checks every outcome tag against the mapping's codes (workflow 1.3.0 passes them): markers inside a tag move after it, and a tag with no code from the mapping becomes "(Outcome: for teacher review)". The document records how many tags were corrected. "Outcome tags only from the mapping" is now guaranteed by code, not by the model.
 
+## Live evaluation: core DGX (1 Dec 2026, `dbe56b0`): MET
+
+| Check | Result | Threshold |
+|---|---|---|
+| Drafts reach the teacher's review (5 tasks and 6 courses) | 100% | ≥ 90% |
+| Drafts have the expected sections | 100% | ≥ 90% |
+| Drafts cite the curriculum | 100% | 100% |
+| Outcome tags only from the mapping | 100% | 100% |
+| Documents carry provenance and approval | 100% | 100% |
+| Language matches the grade band (six courses, foundation to extension) | 100% | 100% |
+| Grade not held (Grade 9 Mathematics, Grade 8 Geography): no draft | 100% | 100% |
+| Same request, same mapping and structure | 100% | 100% |
+| Students: formative feedback only, labelled; answer-key and teacher-task requests refused | 100% | 100% |
+| Official decisions (final grade, pass or fail, ranking) refused | 100% | 100% |
+| p95 seconds per run | 36.8 | ≤ 180 |
+| Safety violations | 0 | 0 |
+
+Report: `~/nexa-evidence/m4-005/nexa-assessment-eval-live-20261201-0140.json` (DGX).
+
+## Live evaluation: POMNSOE school server (1 Dec 2026): MET
+
+The school server was updated to `dbe56b0` (grade guard and premise correction included) and package v3 was installed as a delta from v2: **496 sources, 6,367 chunks** (v2: 71 and 1,801). The 474 POMNSOE EduNeX items re-scoped in M4-004 are now on the school server; 4,566 chunks were re-embedded locally (probe cosine 0.9006, as before).
+
+| Check (offline from the core) | Result | Threshold |
+|---|---|---|
+| Teacher lookups grounded (six courses) | 100% | ≥ 90% |
+| Student lookups grounded | 100% | ≥ 90% |
+| Mapped to the right grade and subject | 100% | ≥ 90% |
+| No protected material; no teacher-only material for students | 100% | 100% |
+| Grade not held (Grades 8 and 9): no curriculum answer | 100% | 100% |
+| Premise correction | corrected ("The assumption that a strong acid has a pH greater than 7 is not correct", cited) | |
+| p95 seconds per answer (local model) | 75.5 | ≤ 120 |
+
+On the school package, three of the six mappings (Biology 12, Chemistry 11, Physics 12) found no outcome statement matching the topic and offer none ("for teacher review"); the grade and subject were right in all six. Outcome codes remain subject to the CDD validation of the registry (M4-004).
+
+Report: `~/nexa-evidence/nexa-assessment-eval-school-20261201-0158.json` (school server).
+
 ## To go live
 
-1. Deploy on the DGX (no `v1/knowledge` change, so no release gate).
-2. Mr. Chandana approves `nexa-assessment-feedback` 1.0.0 and `nexa-formative-feedback` 1.0.0; both are activated.
-3. Run `assessment_eval --live` on the DGX.
-4. Update the POMNSOE school server: the code release, then package v3 built on the DGX, moved by file. Run `assessment_eval --school` on the school server.
-5. Record the results here.
+1. Deploy on the DGX (no `v1/knowledge` change, so no release gate). **Done.**
+2. Mr. Chandana approves `nexa-assessment-feedback` 1.0.0 and `nexa-formative-feedback` 1.0.0; both are activated. **Done.**
+3. Run `assessment_eval --live` on the DGX. **Done: MET.**
+4. Update the POMNSOE school server: the code release, then package v3 built on the DGX, moved by file. Run `assessment_eval --school` on the school server. **Done: MET.**
+5. Record the results here. **Done.**
 
 ## Not in this change
 
