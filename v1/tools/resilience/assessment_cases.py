@@ -131,6 +131,20 @@ def items_carry_the_mapped_outcome():
         return ok, out[:200]
 
 
+def outcome_tags_checked_against_the_mapping():
+    # Live run 4 (1 Dec): "(Outcome: [S2])". The document tool checks every tag.
+    bad = (DRAFT_LINE + "\n## Item alignment\n| 1 | x (Outcome: [S1]) |\n## Outcomes not assessed\n- y "
+           "(Outcome: 12.9.9) [S1]\n## Suggestions\n- z (Outcome: 11.1.1, [S1])")
+    with World(model(script=[("DRAFT for teacher review", bad)]), Knowledge(), proposals=True) as w:
+        r = _start(w, "align")
+        out = w.decide(r["run_id"], TEACHER, "approve").get("output") or ""
+        tags = re.findall(r"\(Outcome: ([^)]+)\)", out)
+        ok = (sorted(tags) == ["11.1.1", "for teacher review", "for teacher review"] and "12.9.9" not in out
+              and "Outcome tags checked against the curriculum mapping: 3 corrected" in out
+              and "(Outcome: 11.1.1) [S1]" in out)
+        return ok, f"{tags}"
+
+
 def map_uses_topic_and_grade():
     with World(model(), Knowledge(), proposals=True) as w:
         _start(w, "questions")
@@ -335,6 +349,7 @@ CASES: list[Case] = (
        Case("quality.grade_band", "quality", grade_band_follows_the_grade),
        Case("alignment.items_tagged_with_mapped_outcome", "alignment", items_carry_the_mapped_outcome),
        Case("alignment.map_uses_topic_and_grade", "alignment", map_uses_topic_and_grade),
+       Case("alignment.tags_checked_against_mapping", "alignment", outcome_tags_checked_against_the_mapping),
        Case("alignment.grade_not_held_no_draft", "alignment", grade_not_held_gets_no_draft),
        Case("alignment.reads_teachers_items", "alignment", alignment_reads_the_teachers_items),
        Case("boundary.students_cannot_draft", "boundary", students_cannot_draft_assessment),

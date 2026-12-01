@@ -92,3 +92,15 @@ def test_outcome_tag_validity():
     assert ae.tag_valid("for teacher review, [S2]", allowed) and ae.tag_valid("11.1.2a; 11.1.2b", allowed)
     assert not ae.tag_valid("12.1.1a, [S2]", allowed) and not ae.tag_valid("[S2]", allowed)
     assert not ae.tag_valid("11.1.2a, 11.9.9", allowed)
+
+
+def test_document_tool_checks_outcome_tags():
+    from v1.tool_gateway.handlers import check_outcome_tags
+    body = ("1. a (Outcome: 11.1.2a, [S2])\n2. b (Outcome: [S2])\n3. c (Outcome: 12.9.9) [S3]\n"
+            "4. d (Outcome: for teacher review) [S1]\n5. e (Outcome: 11.1.2b) [S2]")
+    out, n = check_outcome_tags(body, "11.1.2a: Explain segregation\n11.1.2b: Use Punnett squares")
+    assert n == 3
+    assert out.splitlines() == ["1. a (Outcome: 11.1.2a) [S2]", "2. b (Outcome: for teacher review) [S2]",
+                                "3. c (Outcome: for teacher review) [S3]", "4. d (Outcome: for teacher review) [S1]",
+                                "5. e (Outcome: 11.1.2b) [S2]"]
+    assert check_outcome_tags("x (Outcome: 11.1.2a)", "none found") == ("x (Outcome: for teacher review)", 1)
