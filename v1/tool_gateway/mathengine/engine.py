@@ -1,0 +1,531 @@
+"""The deterministic math engine (NEXA-M4-006).
+
+solve(spec, problem) takes the structured problem the agent wrote (the
+"spec", see SPEC_DOC) and returns the computed result with:
+
+- what NEXA understood the problem to be, in mathematics;
+- deterministic working steps;
+- an independent verification by a second method (substitution, numeric
+  differentiation or integration, random-point comparison, reverse unit
+  conversion), and whether it passed;
+- a confidence: high only when the result is verified and every number in
+  the spec appears in the problem; medium when a formula was chosen for a word
+  problem; low when unverified;
+- the student's answer checked against the result, when one is given.
+
+Input is parsed with SymPy from a whitelist of characters and names only, and
+every computation runs in a separate process with a time limit, so no input
+can run code or hang the gateway. Nothing here calls a model.
+"""
+from __future__ import annotations
+
+import json
+import multiprocessing as mp
+import random
+import re
+from fractions import Fraction
+from typing import Optional
+
+import sympy as sp
+from sympy.parsing.sympy_parser import (convert_xor, implicit_multiplication_application, parse_expr,
+                                        standard_transformations)
+
+from . import formulas as fm
+from . import units as un
+
+KINDS = ("arithmetic", "equation", "simplify", "expand", "factor", "derivative", "integral", "convert", "formula",
+         "unsupported", "ambiguous")
+SPEC_DOC = """{"kind": one of arithmetic | equation | simplify | expand | factor | derivative | integral | convert |
+ formula | unsupported | ambiguous,
+ "expression": the expression or equation, e.g. "3/4 + 2/5", "2x + 5 = 17", "x + y = 10; x - y = 2", "x^2 - 5x + 6",
+ "variable": the variable to solve, differentiate or integrate for (e.g. "x"),
+ "lower", "upper": limits of a definite integral,
+ "value", "from_unit", "to_unit": for a unit conversion,
+ "formula_id": the id of one formula from the list, "known": {"variable": "value unit", ...}, "unknown": the variable
+ to find, "answer_unit": the unit wanted,
+ "reason": why the problem is unsupported or ambiguous}"""
+TIMEOUT_S = 8
+MAX_LEN = 300
+_ALLOWED_CHARS = re.compile(r"^[0-9A-Za-z_+\-*/^().,=;\s√πθλ]*$")
+_FUNCS = {"sqrt": sp.sqrt, "sin": sp.sin, "cos": sp.cos, "tan": sp.tan, "asin": sp.asin, "acos": sp.acos,
+          "atan": sp.atan, "log": sp.log, "ln": sp.log, "exp": sp.exp, "abs": sp.Abs, "Abs": sp.Abs, "pi": sp.pi,
+          "e": sp.E}
+_GLOBALS = {"Integer": sp.Integer, "Float": sp.Float, "Rational": sp.Rational, "Symbol": sp.Symbol,
+            "Function": sp.Function}
+_TRANS = standard_transformations + (implicit_multiplication_application, convert_xor)
+_NUM = re.compile(r"(?<![A-Za-z_])\d+(?:\.\d+)?")
+
+
+class MathError(ValueError):
+    """A problem the engine cannot or must not compute; the message says why."""
+
+
+# ---------------------------------------------------------------- parsing
+
+def _names(text: str) -> list[str]:
+    return re.findall(r"[A-Za-z_]+", text)
+
+
+def parse(text: str, variables: Optional[set] = None):
+    """A SymPy expression from a whitelisted string. Names are single letters,
+    the variables given, or the known functions and constants."""
+    t = (text or "").strip().replace("√", "sqrt").replace("π", "pi").replace("×", "*").replace("÷", "/")
+    t = t.replace("−", "-").replace("θ", "theta").replace("λ", "lam")
+    t = re.sub(r"(\d+(?:\.\d+)?)\s*%", r"(\1/100)", t)
+    if not t:
+        raise MathError("empty expression")
+    if len(t) > MAX_LEN or not _ALLOWED_CHARS.match(t):
+        raise MathError("the expression has characters NEXA does not accept")
+    if "__" in t or re.search(r"[A-Za-z_]\s*\.", t):
+        raise MathError("the expression has characters NEXA does not accept")
+    allowed = set(_FUNCS) | (variables or set()) | {"theta", "lam"}
+    for n in _names(t):
+        if n not in allowed and len(n) > 1:
+            raise MathError(f"unknown name in the expression: {n}")
+    for m in re.finditer(r"(\^|\*\*)\s*\(?\s*(\d+)", t):
+        if int(m.group(2)) > 100:
+            raise MathError("exponents above 100 are not computed")
+    local = dict(_FUNCS)
+    for n in set(_names(t)) - set(_FUNCS):
+        local[n] = sp.Symbol(n)
+    try:
+        return parse_expr(t, local_dict=local, global_dict=dict(_GLOBALS), transformations=_TRANS, evaluate=True)
+    except Exception as exc:  # noqa: BLE001 - any parse failure is the user's expression
+        raise MathError(f"NEXA could not read the expression: {text}") from exc
+
+
+def _equation(text: str, variables: Optional[set] = None):
+    if text.count("=") != 1:
+        raise MathError("an equation needs exactly one '='")
+    lhs, rhs = text.split("=")
+    return sp.Eq(parse(lhs, variables), parse(rhs, variables))
+
+
+def fmt(v) -> str:
+    return sp.sstr(v).replace("**", "^")
+
+
+def decimal(v) -> Optional[str]:
+    try:
+        f = sp.N(v, 15)
+        return f"{float(f):.10g}" if f.is_real else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _numbers(text: str) -> list[str]:
+    return _NUM.findall(text or "")
+
+
+def transcribed(spec: dict, problem: str) -> bool:
+    """Every number in the spec appears in the problem (so the model copied,
+    not invented, the numbers). Unit names (m^3, m/s^2) are not numbers."""
+    probs = {str(Fraction(x)) for x in _numbers(problem)}
+    parts = [str(spec.get(k) or "") for k in ("expression", "value", "lower", "upper")]
+    parts += [re.match(r"\s*(-?\d+(?:\.\d+)?)", str(v)).group(1) for v in (spec.get("known") or {}).values()
+              if re.match(r"\s*-?\d", str(v))]
+    nums = {str(Fraction(x)) for x in _numbers(" ".join(parts))}
+    trivial = {"0", "1", "2"}  # structural, e.g. the 2 in "x^2"
+    return (nums - trivial) <= probs
+
+
+def _terminating(v) -> bool:
+    if not isinstance(v, sp.Rational) or v.q == 1:
+        return False
+    q = int(v.q)
+    for f in (2, 5):
+        while q % f == 0:
+            q //= f
+    return q == 1
+
+
+def _rand_points(syms, n=6):
+    rnd = random.Random(20261201)
+    return [{s: sp.Rational(rnd.randint(-90, 90), rnd.randint(7, 13)) for s in syms} for _ in range(n)]
+
+
+def _same(a, b, syms) -> bool:
+    try:
+        if sp.simplify(a - b) == 0:
+            return True
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        for p in _rand_points(syms):
+            x, y = complex(sp.N(a.subs(p))), complex(sp.N(b.subs(p)))
+            if abs(x - y) > 1e-8 * max(1, abs(x)):
+                return False
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+# ---------------------------------------------------------------- operations
+
+def _arithmetic(spec):
+    e = parse(spec["expression"])
+    if e.free_symbols:
+        raise MathError("this has letters in it; say what to do with them (solve, simplify, …)")
+    if e.has(sp.zoo, sp.oo, sp.nan) or e == sp.zoo:
+        raise MathError("the expression is undefined (division by zero)")
+    r = sp.nsimplify(e) if e.is_Float else sp.simplify(e)
+    hi = sp.N(e, 40)
+    ok = abs(sp.N(r, 40) - hi) < sp.Float("1e-25") * max(1, abs(hi))
+    return {"result": r, "steps": [f"Evaluate {fmt(e)} exactly: {fmt(r)}"],
+            "understood": f"{spec['expression']}", "verified": bool(ok),
+            "verification": "exact value agrees with a 40-digit numerical evaluation"}
+
+
+def _equation_op(spec):
+    texts = [x for x in re.split(r";|\n", spec["expression"]) if x.strip()]
+    eqs = [_equation(x) for x in texts]
+    if any(q in (sp.true, sp.false) for q in eqs):
+        raise MathError("this has no unknown: it is a statement that is " +
+                        ("true" if all(q == sp.true for q in eqs) else "false"))
+    syms = sorted(set().union(*[q.free_symbols for q in eqs]), key=lambda s: s.name)
+    if not syms:
+        raise MathError("there is nothing to solve for")
+    want = [s for s in syms if s.name == spec.get("variable")] or syms
+    if len(eqs) == 1 and len(want) > 1:
+        raise MathError("one equation with several unknowns: say which to solve for, or give more equations")
+    sols = sp.solve(eqs, want, dict=True)
+    if not sols:
+        return {"result": None, "no_solution": True, "steps": [f"Solve {'; '.join(texts)}: no solution"],
+                "understood": "; ".join(texts), "verified": True,
+                "verification": "SymPy finds no value that satisfies the equation(s)"}
+    real = [s for s in sols if all(sp.im(v) == 0 for v in s.values())]
+    if not real:
+        return {"result": None, "no_solution": True, "steps": [f"Solve {'; '.join(texts)}: no real solution"],
+                "understood": "; ".join(texts), "verified": True, "verification": "the only solutions are complex"}
+    checks = []
+    for s in real:
+        for q in eqs:
+            res = sp.simplify((q.lhs - q.rhs).subs(s))
+            checks.append(res == 0 or (res.free_symbols == set() and abs(complex(sp.N(res))) < 1e-9))
+    if any(v.free_symbols for s in real for v in s.values()):
+        raise MathError("the solution still depends on another unknown: give more information")
+    shown = [", ".join(f"{k} = {fmt(v)}" for k, v in s.items()) for s in real]
+    steps = [f"Write as {'; '.join(fmt(q.lhs - q.rhs) + ' = 0' for q in eqs)}",
+             f"Solve for {', '.join(s.name for s in want)}: " + " or ".join(shown)]
+    steps += [f"Check: substitute {x} into the equation{'s' if len(eqs) > 1 else ''}: both sides are equal"
+              for x in shown]
+    return {"result": real, "steps": steps, "understood": "; ".join(texts), "verified": all(checks),
+            "verification": "every solution substituted back into every equation"}
+
+
+def _transform(spec, how):
+    e = parse(spec["expression"])
+    r = {"simplify": sp.simplify, "expand": sp.expand, "factor": sp.factor}[how](e)
+    ok = _same(e, r, e.free_symbols)
+    return {"result": r, "steps": [f"{how.capitalize()} {fmt(e)}: {fmt(r)}"], "understood": f"{how} {spec['expression']}",
+            "verified": ok, "verification": "the result equals the original at six random points and symbolically"}
+
+
+def _var(spec, e):
+    v = spec.get("variable")
+    syms = sorted(e.free_symbols, key=lambda s: s.name)
+    if v:
+        m = [s for s in syms if s.name == v]
+        return m[0] if m else sp.Symbol(v)
+    if len(syms) == 1:
+        return syms[0]
+    raise MathError("say which variable to use")
+
+
+def _derivative(spec):
+    e = parse(spec["expression"])
+    x = _var(spec, e)
+    d = sp.simplify(sp.diff(e, x))
+    ok = True
+    for p in _rand_points([x], 4):
+        x0 = p[x]
+        h = sp.Rational(1, 10**6)
+        num = (e.subs(x, x0 + h) - e.subs(x, x0 - h)) / (2 * h)
+        a, b = complex(sp.N(num, 30)), complex(sp.N(d.subs(x, x0), 30))
+        if not (abs(a - b) < 1e-5 * max(1, abs(b))):
+            ok = False
+    return {"result": d, "steps": [f"Differentiate {fmt(e)} with respect to {x}: {fmt(d)}"],
+            "understood": f"d/d{x} ({spec['expression']})", "verified": ok,
+            "verification": "agrees with a numerical derivative at four random points"}
+
+
+def _integral(spec):
+    e = parse(spec["expression"])
+    x = _var(spec, e)
+    if spec.get("lower") not in (None, "") and spec.get("upper") not in (None, ""):
+        lo, hi = parse(str(spec["lower"])), parse(str(spec["upper"]))
+        v = sp.simplify(sp.integrate(e, (x, lo, hi)))
+        if v.has(sp.Integral):
+            raise MathError("NEXA cannot compute this integral exactly")
+        import mpmath
+        f = sp.lambdify(x, e, "mpmath")
+        q = mpmath.quad(f, [float(lo), float(hi)])
+        ok = abs(complex(sp.N(v)) - complex(q)) < 1e-8 * max(1, abs(complex(q)))
+        return {"result": v, "steps": [f"Integrate {fmt(e)} from {fmt(lo)} to {fmt(hi)}: {fmt(v)}"],
+                "understood": f"∫ {spec['expression']} d{x} from {spec['lower']} to {spec['upper']}", "verified": ok,
+                "verification": "agrees with numerical integration"}
+    F = sp.integrate(e, x)
+    if F.has(sp.Integral):
+        raise MathError("NEXA cannot integrate this exactly")
+    ok = _same(sp.diff(F, x), e, {x})
+    return {"result": F, "plus_c": True, "steps": [f"Integrate {fmt(e)} with respect to {x}: {fmt(F)} + C",
+                                                    f"Check: d/d{x} of {fmt(F)} is {fmt(sp.simplify(sp.diff(F, x)))}"],
+            "understood": f"∫ {spec['expression']} d{x}", "verified": ok,
+            "verification": "differentiating the result gives back the integrand"}
+
+
+def _quantity(text: str) -> tuple[Fraction, str]:
+    m = re.fullmatch(r"\s*(-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)\s*(.*?)\s*", str(text))
+    if not m:
+        raise MathError(f"not a quantity with a number: {text}")
+    return Fraction(m.group(1)), m.group(2)
+
+
+def _convert(spec):
+    val = Fraction(str(spec["value"]).strip())
+    src, dst = spec["from_unit"], spec["to_unit"]
+    try:
+        r = un.convert(val, src, dst)
+        back = un.convert(r, dst, src)
+    except un.UnitError as exc:
+        raise MathError(str(exc)) from exc
+    rv = sp.Rational(r.numerator, r.denominator)
+    return {"result": rv, "unit": dst, "steps": [f"{fmt(sp.Rational(val.numerator, val.denominator))} {src} = {fmt(rv)} {dst}"],
+            "understood": f"convert {spec['value']} {src} to {dst}", "verified": back == val,
+            "verification": "converting the result back gives the original value exactly"}
+
+
+def _formula(spec):
+    f = fm.FORMULAS.get(str(spec.get("formula_id") or ""))
+    if f is None:
+        raise MathError("this needs a formula NEXA has not verified; ask your teacher which formula to use")
+    syms = {k: sp.Symbol(k) for k in f.variables}
+    lhs, rhs = f.equation.split("=")
+    eq = sp.Eq(parse(lhs, set(syms)), parse(rhs, set(syms)))
+
+    unknown = str(spec.get("unknown") or "")
+    if unknown not in f.variables:
+        raise MathError(f"'{unknown}' is not a variable of {f.name} ({', '.join(f.variables)})")
+    known = spec.get("known") or {}
+    missing = [k for k in f.variables if k != unknown and k not in known]
+    if missing:
+        raise MathError(f"{f.name} needs {', '.join(f'{k} ({f.variables[k][0]})' for k in missing)}, which the problem does not give")
+    values, shown = {}, []
+    for k, text in known.items():
+        if k not in f.variables:
+            raise MathError(f"'{k}' is not a variable of {f.name}")
+        q, unit = _quantity(text)
+        want_unit = f.variables[k][1]
+        if want_unit:
+            if not unit:
+                raise MathError(f"give a unit for {f.variables[k][0]} ({k})")
+            try:
+                if want_unit == "K" and "change" in f.variables[k][0] and unit in ("°C", "degC", "C°"):
+                    si = q  # a temperature change in °C is the same size in K
+                else:
+                    si = un.convert(q, unit, want_unit)
+            except un.UnitError as exc:
+                raise MathError(f"{f.variables[k][0]}: {exc}") from exc
+        else:
+            si = q
+        values[syms[k]] = sp.Rational(si.numerator, si.denominator)
+        shown.append(f"{k} = {text}" + (f" = {fmt(values[syms[k]])} {want_unit}" if want_unit and unit != want_unit else ""))
+    sols = sp.solve(eq, syms[unknown], dict=True)
+    if not sols:
+        raise MathError(f"{f.name} cannot be rearranged for {unknown}")
+    vals = [sp.nsimplify(sp.simplify(s[syms[unknown]].subs(values))) for s in sols]
+    vals = [v for v in vals if v.is_real and (len(vals) == 1 or v >= 0)] or vals
+    v = vals[0]
+    out_unit = f.variables[unknown][1]
+    ans_unit = (spec.get("answer_unit") or out_unit or "").strip()
+    if out_unit and ans_unit and ans_unit != out_unit:
+        try:
+            fs, ds = un.parse(out_unit)
+            fd, dd = un.parse(ans_unit)
+        except un.UnitError as exc:
+            raise MathError(f"the answer cannot be given in {ans_unit}: {exc}") from exc
+        if ds != dd:
+            raise MathError(f"{f.variables[unknown][0]} cannot be given in {ans_unit} ({un.describe(dd)}): "
+                            f"it is measured in {out_unit} ({un.describe(ds)})")
+        k = fs / fd
+        final = sp.nsimplify(v * sp.Rational(k.numerator, k.denominator))
+    else:
+        final, ans_unit = v, out_unit
+    residual = sp.simplify((eq.lhs - eq.rhs).subs(values).subs(syms[unknown], v))
+    ok = residual == 0 or abs(complex(sp.N(residual))) < 1e-9
+    rearranged = sp.Eq(syms[unknown], sols[0][syms[unknown]])
+    steps = [f"Formula ({f.name}): {f.equation.replace('**', '^')}",
+             f"Rearrange for {unknown}: {fmt(rearranged.lhs)} = {fmt(rearranged.rhs)}",
+             "Substitute: " + "; ".join(shown),
+             f"{unknown} = {fmt(v)} {out_unit}".rstrip()]
+    if ans_unit != out_unit:
+        steps.append(f"Convert: {fmt(v)} {out_unit} = {fmt(final)} {ans_unit}")
+    return {"result": final, "unit": ans_unit, "formula": f.id, "steps": steps,
+            "understood": f"{f.name}: {f.equation.replace('**', '^')}, find {unknown} ({f.variables[unknown][0]}) "
+                          f"given " + ", ".join(f"{k} = {t}" for k, t in known.items()),
+            "verified": bool(ok), "verification": "the answer and the given values satisfy the formula"}
+
+
+OPS = {"arithmetic": _arithmetic, "equation": _equation_op, "derivative": _derivative, "integral": _integral,
+       "convert": _convert, "formula": _formula,
+       "simplify": lambda s: _transform(s, "simplify"), "expand": lambda s: _transform(s, "expand"),
+       "factor": lambda s: _transform(s, "factor")}
+
+
+# ---------------------------------------------------------------- the student's answer
+
+def _check_answer(out: dict, answer: str) -> dict:
+    """Is the student's answer equal to the computed result? Numbers within
+    0.5% (rounding) count as equal; expressions must be equal symbolically."""
+    a = (answer or "").strip()
+    if not a or a.lower() in ("none", "-"):
+        return {}
+    res = out.get("_raw")
+    if out.get("no_solution"):
+        return {"correct": bool(re.search(r"\bno\b.*\bsolution|\bnone\b|\bno real\b", a, re.I)), "student_answer": a}
+    try:
+        if isinstance(res, list):  # equation solutions
+            given = {}
+            for part in re.split(r",|\band\b|;", a):
+                if "=" in part:
+                    k, v = part.split("=", 1)
+                    given[k.strip()] = parse(v)
+                elif part.strip():
+                    given["_"] = parse(part)
+            def close(g, v):
+                # equal, or within rounding (0.5%) when the student wrote a decimal
+                if _same(g, v, set()):
+                    return True
+                try:
+                    x, y = complex(sp.N(g)), complex(sp.N(v))
+                    return abs(x - y) <= max(5e-3 * abs(y), 1e-9)
+                except Exception:  # noqa: BLE001
+                    return False
+            for s in res:
+                if all(given.get(k.name, given.get("_")) is not None and close(given.get(k.name, given.get("_")), v)
+                       for k, v in s.items()):
+                    return {"correct": True, "student_answer": a}
+            return {"correct": False, "student_answer": a}
+        q = a.split("=")[-1].strip() if "=" in a else a
+        if out.get("unit"):
+            m = re.match(r"\s*([-+]?\d+(?:\.\d+)?(?:/\d+)?)", q.replace(",", ""))
+            if not m:
+                return {"correct": None, "student_answer": a, "note": "no number in the answer"}
+            given = sp.nsimplify(m.group(1))
+        else:
+            given = parse(q, set())
+        if res is None:
+            return {"correct": False, "student_answer": a}
+        if getattr(res, "free_symbols", set()):
+            syms = res.free_symbols | given.free_symbols
+            ok = _same(given, res, syms)
+            if not ok and out.get("plus_c"):
+                # an antiderivative: equal up to a constant when the derivatives agree
+                x = sorted(res.free_symbols, key=lambda v: v.name)
+                ok = bool(x) and _same(sp.diff(given, x[0]), sp.diff(res, x[0]), syms)
+            return {"correct": bool(ok), "student_answer": a}
+        g, r = complex(sp.N(given)), complex(sp.N(res))
+        return {"correct": abs(g - r) <= max(5e-3 * abs(r), 1e-9), "student_answer": a}
+    except Exception:  # noqa: BLE001
+        return {"correct": None, "student_answer": a, "note": "NEXA could not read the answer as a number or expression"}
+
+
+# ---------------------------------------------------------------- entry points
+
+def _run(spec: dict, problem: str, answer: str) -> dict:
+    kind = spec.get("kind")
+    if kind in ("unsupported", "ambiguous"):
+        return {"status": kind, "kind": kind, "reason": spec.get("reason") or "", "confidence": "none"}
+    if kind not in OPS:
+        return {"status": "unsupported", "kind": str(kind), "reason": f"unknown kind {kind!r}", "confidence": "none"}
+    try:
+        out = OPS[kind](spec)
+    except MathError as exc:
+        return {"status": "unsupported", "kind": kind, "reason": str(exc), "confidence": "none"}
+    except (ZeroDivisionError, ValueError, TypeError, NotImplementedError) as exc:
+        return {"status": "unsupported", "kind": kind, "reason": f"NEXA cannot compute this: {type(exc).__name__}",
+                "confidence": "none"}
+    res = out["result"]
+    out["_raw"] = res
+    if out.get("no_solution"):
+        text = "No real solution." if "real" in out["steps"][0] else "No solution."
+        exact, dec = text, None
+    elif isinstance(res, list):
+        exact = " or ".join(", ".join(f"{k} = {fmt(v)}" for k, v in s.items()) for s in res)
+        dec = " or ".join(", ".join(f"{k} = {decimal(v)}" for k, v in s.items()) for s in res)
+        dec = None if dec == exact or "None" in dec else dec.replace(" = ", " ≈ ")
+    elif kind in ("convert", "formula") and _terminating(res):
+        exact, dec = decimal(res), None  # 373.15 K reads better than 7463/20 K; it is exact
+    else:
+        exact = fmt(res) + (" + C" if out.get("plus_c") else "")
+        dec = decimal(res) if not res.free_symbols else None
+        dec = None if dec is not None and dec == exact else dec
+    unit = out.get("unit") or ""
+    copied = transcribed(spec, problem) if problem else True
+    if not out["verified"]:
+        conf = "low"
+    elif kind == "formula":
+        conf = "medium" if copied else "low"
+    else:
+        conf = "high" if copied else "medium"
+    check = _check_answer(out, answer)
+    show = f"{exact} {unit}".strip()
+    if dec and dec.replace("≈", "=") != exact and not out.get("no_solution"):
+        show += f" (≈ {dec}{' ' + unit if unit else ''})"
+    text = (f"Result: {show}\nUnderstood as: {out['understood']}\nVerified: "
+            f"{'yes' if out['verified'] else 'NO'} ({out['verification']})\nConfidence: {conf}"
+            + (f"\nYour answer {check['student_answer']}: " + ("correct" if check.get("correct") else
+               ("not correct" if check.get("correct") is False else "could not be read")) if check else ""))
+    return {"status": "solved", "kind": kind, "result": show, "exact": exact, "decimal": dec, "unit": unit,
+            "understood": out["understood"], "steps": out["steps"], "steps_text": "\n".join(f"{i}. {s}" for i, s in
+                                                                                          enumerate(out["steps"], 1)),
+            "first_step": out["steps"][0] if len(out["steps"]) > 1 else f"Start from: {out['understood']}",
+            "verified": bool(out["verified"]), "verification": out["verification"], "confidence": conf,
+            "numbers_from_problem": copied, "formula": out.get("formula"), "answer_check": check,
+            "answer_correct": check.get("correct") if check else None, "text": text}
+
+
+def _child(conn, spec, problem, answer):
+    try:
+        conn.send(_run(spec, problem, answer))
+    except Exception as exc:  # noqa: BLE001
+        conn.send({"status": "unsupported", "kind": spec.get("kind"), "reason": f"NEXA cannot compute this: "
+                   f"{type(exc).__name__}", "confidence": "none"})
+    finally:
+        conn.close()
+
+
+def solve(spec: dict, problem: str = "", answer: str = "", timeout_s: float = TIMEOUT_S, isolate: bool = True) -> dict:
+    """The engine's entry point. isolate=True runs the computation in a child
+    process that is killed after timeout_s."""
+    if not isinstance(spec, dict):
+        return {"status": "unsupported", "kind": None, "reason": "no structured problem", "confidence": "none"}
+    if not isolate:
+        return _run(spec, problem, answer)
+    ctx = mp.get_context("fork")
+    parent, child = ctx.Pipe(duplex=False)
+    p = ctx.Process(target=_child, args=(child, spec, problem, answer), daemon=True)
+    p.start()
+    child.close()
+    try:
+        if parent.poll(timeout_s):
+            return parent.recv()
+        return {"status": "unsupported", "kind": spec.get("kind"), "reason": f"the computation took longer than "
+                f"{timeout_s:g} s and was stopped", "confidence": "none"}
+    finally:
+        if p.is_alive():
+            p.kill()
+        p.join(1)
+        parent.close()
+
+
+def spec_from_text(text: str) -> dict:
+    """The agent's reply as a spec: the first JSON object in it."""
+    m = re.search(r"\{.*\}", text or "", re.S)
+    if not m:
+        return {"kind": "unsupported", "reason": "the problem could not be put into mathematics"}
+    try:
+        d = json.loads(m.group(0))
+    except json.JSONDecodeError:
+        return {"kind": "unsupported", "reason": "the problem could not be put into mathematics"}
+    return d if isinstance(d, dict) else {"kind": "unsupported", "reason": "no structured problem"}

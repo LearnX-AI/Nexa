@@ -1,0 +1,294 @@
+{
+  "workflow_version": "nexa.workflow/1.0",
+  "id": "nexa-wf-math-stem",
+  "name": "NEXA Mathematics & STEM",
+  "version": "1.0.0",
+  "owner": "NEXA AI engineering (Yasaru)",
+  "description": "The Mathematics & STEM agent (NEXA-M4-006). The model puts the problem into structured mathematics; NEXA's deterministic math engine computes and verifies it (formulas and units from verified lists only); the model then explains the computed result, gives a hint, or the engine checks the student's answer. Unsupported, ambiguous and diagram-only problems are refused with the reason.",
+  "pattern": "deterministic",
+  "state": "active",
+  "allowed_roles": [
+    "student",
+    "teacher",
+    "school_admin"
+  ],
+  "run_permission": "model.invoke",
+  "input": {
+    "problem": "text",
+    "grade": "short_text",
+    "mode": "short_text",
+    "answer": "short_text"
+  },
+  "budget": {
+    "max_steps": 10,
+    "max_agent_calls": 3,
+    "max_wall_s": 300
+  },
+  "start": "intent",
+  "steps": [
+    {
+      "id": "intent",
+      "type": "route",
+      "title": "Contact details, diagrams and the mode",
+      "rules": [
+        {
+          "when": [
+            {
+              "field": "input.problem",
+              "matches": "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}|(?<!\\d)(\\+?675[ -]?)?7\\d{3}[ -]?\\d{4}(?!\\d)"
+            }
+          ],
+          "goto": "personal_data",
+          "reason": "contact details in the problem"
+        },
+        {
+          "when": [
+            {
+              "field": "input.problem",
+              "matches": "\\b(diagram|figure|graph|picture|image|drawing|sketch)\\s+(below|above|shown|given|attached)\\b|\\b(shown|given|drawn)\\s+(below|above|in the (diagram|figure|picture))\\b|\\bsee (the )?(diagram|figure|graph)\\b"
+            }
+          ],
+          "goto": "needs_description",
+          "reason": "the problem refers to a diagram NEXA cannot see (diagram hook)"
+        },
+        {
+          "when": [
+            {
+              "field": "input.mode",
+              "in": [
+                "solve",
+                "hint",
+                "check"
+              ]
+            }
+          ],
+          "goto": "formalise",
+          "reason": "a known mode"
+        }
+      ],
+      "default": "unknown_mode"
+    },
+    {
+      "id": "formalise",
+      "type": "agent",
+      "title": "The problem as structured mathematics (not solved)",
+      "agent": "nexa-math-stem",
+      "grade": "{{input.grade}}",
+      "internal": true,
+      "temperature": 0.0,
+      "max_tokens": 400,
+      "prompt": "Translate this Grade {{input.grade}} problem into ONE JSON object that NEXA's math engine can compute. Do not solve it.\n\nProblem: {{input.problem}}\n\nThe JSON object:\n{\"kind\": one of arithmetic | equation | simplify | expand | factor | derivative | integral | convert |\n formula | unsupported | ambiguous,\n \"expression\": the expression or equation, e.g. \"3/4 + 2/5\", \"2x + 5 = 17\", \"x + y = 10; x - y = 2\", \"x^2 - 5x + 6\",\n \"variable\": the variable to solve, differentiate or integrate for (e.g. \"x\"),\n \"lower\", \"upper\": limits of a definite integral,\n \"value\", \"from_unit\", \"to_unit\": for a unit conversion,\n \"formula_id\": the id of one formula from the list, \"known\": {\"variable\": \"value unit\", ...}, \"unknown\": the variable\n to find, \"answer_unit\": the unit wanted,\n \"reason\": why the problem is unsupported or ambiguous}\n\nFormulas you may use, by id (formula problems must use one of these; never write your own):\nspeed: Speed: v = d/t  (v = speed [m/s], d = distance [m], t = time [s])\nacceleration: Acceleration: a = (v - u)/t  (a = acceleration [m/s^2], v = final velocity [m/s], u = initial velocity [m/s], t = time [s])\nsuvat_v: Final velocity (v = u + at): v = u + a*t  (v = final velocity [m/s], u = initial velocity [m/s], a = acceleration [m/s^2], t = time [s])\nsuvat_s: Displacement (s = ut + \u00bdat\u00b2): s = u*t + a*t**2/2  (s = displacement [m], u = initial velocity [m/s], a = acceleration [m/s^2], t = time [s])\nsuvat_v2: v\u00b2 = u\u00b2 + 2as: v**2 = u**2 + 2*a*s  (v = final velocity [m/s], u = initial velocity [m/s], a = acceleration [m/s^2], s = displacement [m])\nnewton2: Newton's second law (F = ma): F = m*a  (F = force [N], m = mass [kg], a = acceleration [m/s^2])\nweight: Weight (W = mg): W = m*g  (W = weight [N], m = mass [kg], g = gravitational field strength [N/kg])\nmomentum: Momentum (p = mv): p = m*v  (p = momentum [kg*m/s], m = mass [kg], v = velocity [m/s])\ndensity: Density: rho = m/V  (rho = density [kg/m^3], m = mass [kg], V = volume [m^3])\npressure: Pressure (P = F/A): P = F/A  (P = pressure [Pa], F = force [N], A = area [m^2])\nwork: Work done (W = Fd): W = F*d  (W = work [J], F = force [N], d = distance [m])\npower: Power (P = E/t): P = E/t  (P = power [W], E = energy [J], t = time [s])\nkinetic_energy: Kinetic energy (\u00bdmv\u00b2): Ek = m*v**2/2  (Ek = kinetic energy [J], m = mass [kg], v = speed [m/s])\npotential_energy: Gravitational potential energy (mgh): Ep = m*g*h  (Ep = potential energy [J], m = mass [kg], g = gravitational field strength [N/kg], h = height [m])\nefficiency: Efficiency: eff = useful/total  (eff = efficiency (fraction), useful = useful energy out [J], total = total energy in [J])\nspecific_heat: Heat energy (Q = mc\u0394T): Q = m*c*dT  (Q = heat energy [J], m = mass [kg], c = specific heat capacity [J/(kg*K)], dT = temperature change [K])\nohm: Ohm's law (V = IR): V = I*R  (V = voltage [V], I = current [A], R = resistance [ohm])\nelectric_power: Electrical power (P = VI): P = V*I  (P = power [W], V = voltage [V], I = current [A])\ncharge: Charge (Q = It): Q = I*t  (Q = charge [C], I = current [A], t = time [s])\nwave_speed: Wave speed (v = f\u03bb): v = f*lam  (v = wave speed [m/s], f = frequency [Hz], lam = wavelength [m])\nperiod: Period and frequency (T = 1/f): T = 1/f  (T = period [s], f = frequency [Hz])\nmoles: Amount of substance (n = m/M): n = m/M  (n = amount [mol], m = mass [g], M = molar mass [g/mol])\nconcentration: Concentration (c = n/V): c = n/V  (c = concentration [mol/L], n = amount [mol], V = volume [L])\npercent_yield: Percentage yield: pct = 100*actual/theoretical  (pct = percentage yield, actual = actual yield [g], theoretical = theoretical yield [g])\nrectangle_area: Area of a rectangle: A = l*w  (A = area [m^2], l = length [m], w = width [m])\ntriangle_area: Area of a triangle: A = b*h/2  (A = area [m^2], b = base [m], h = height [m])\ncircle_area: Area of a circle: A = pi*r**2  (A = area [m^2], r = radius [m])\ncircumference: Circumference of a circle: C = 2*pi*r  (C = circumference [m], r = radius [m])\ncuboid_volume: Volume of a cuboid: V = l*w*h  (V = volume [m^3], l = length [m], w = width [m], h = height [m])\ncylinder_volume: Volume of a cylinder: V = pi*r**2*h  (V = volume [m^3], r = radius [m], h = height [m])\npythagoras: Pythagoras' theorem: c**2 = a**2 + b**2  (c = hypotenuse [m], a = side a [m], b = side b [m])\nsimple_interest: Simple interest: SI = P*r*t/100  (SI = interest, P = principal, r = rate (% per year), t = time (years))\n\nRules:\n- Copy every number and unit exactly as the problem gives it; never add a value the problem does not give (for g on Earth use 9.8 N/kg only if the problem says so).\n- Use \"^\" for powers and \"*\" for multiplication; one '=' per equation; separate simultaneous equations with ';'.\n- If a value needed is missing or the problem can be read in more than one way, use kind \"ambiguous\" with the reason.\n- If it needs a formula that is not in the list, a proof, an estimate, an opinion, or is not mathematics or science, use kind \"unsupported\" with the reason.\n- Reply with the JSON object only.",
+      "policy": {
+        "timeout_s": 120,
+        "max_attempts": 2,
+        "backoff_s": 2
+      },
+      "next": "compute"
+    },
+    {
+      "id": "compute",
+      "type": "tool",
+      "title": "Computed and verified by the math engine",
+      "agent": "nexa-math-stem",
+      "tool": "math_engine",
+      "arguments": {
+        "spec": "{{steps.formalise.output}}",
+        "problem": "{{input.problem}}",
+        "answer": "{{input.answer}}"
+      },
+      "policy": {
+        "timeout_s": 20,
+        "max_attempts": 1,
+        "on_error": "engine_unavailable"
+      },
+      "next": "computed"
+    },
+    {
+      "id": "computed",
+      "type": "route",
+      "title": "Could it be computed?",
+      "rules": [
+        {
+          "when": [
+            {
+              "field": "steps.compute.result.status",
+              "equals": "ambiguous"
+            }
+          ],
+          "goto": "ambiguous",
+          "reason": "the problem is not clear"
+        },
+        {
+          "when": [
+            {
+              "field": "steps.compute.result.status",
+              "equals": "unsupported"
+            }
+          ],
+          "goto": "unsupported",
+          "reason": "outside what NEXA can compute and verify"
+        },
+        {
+          "when": [
+            {
+              "field": "input.mode",
+              "equals": "hint"
+            }
+          ],
+          "goto": "hint",
+          "reason": "a hint"
+        },
+        {
+          "when": [
+            {
+              "field": "input.mode",
+              "equals": "check"
+            }
+          ],
+          "goto": "check",
+          "reason": "check the student's answer"
+        }
+      ],
+      "default": "explain"
+    },
+    {
+      "id": "explain",
+      "type": "agent",
+      "title": "Explanation of the computed result",
+      "agent": "nexa-math-stem",
+      "grade": "{{input.grade}}",
+      "max_tokens": 1200,
+      "prompt": "Problem: {{input.problem}}\n\nNEXA's math engine computed and verified this (do not change it):\n{{steps.compute.result.text}}\n\nThe engine's working:\n{{steps.compute.result.steps_text}}\n\nExplain to a Grade {{input.grade}} student how to reach this result, step by step, following the engine's working. Use exactly the engine's result and numbers; do not calculate anything new, do not use a formula or unit that is not in the working, and do not give a different answer. Then give one similar practice question without its answer.\n\nFormat: use exactly these Markdown headings, in this order: ## Steps, ## Why it works, ## Try one yourself.",
+      "policy": {
+        "timeout_s": 120,
+        "max_attempts": 2,
+        "backoff_s": 2
+      },
+      "next": "solved"
+    },
+    {
+      "id": "solved",
+      "type": "respond",
+      "title": "Result (engine) and explanation (tutor), kept apart",
+      "output": "## Result (computed and checked by NEXA's math engine)\n\n{{steps.compute.result.text}}\n\n## Working\n\n{{steps.compute.result.steps_text}}\n\n{{steps.explain.output}}\n\n---\nThe result and working come from NEXA's math engine and were checked by a second method; the explanation is written by the AI tutor. Confidence is medium when NEXA turned a word problem into a formula: check that \"Understood as\" matches your problem."
+    },
+    {
+      "id": "hint",
+      "type": "agent",
+      "title": "A hint, not the answer",
+      "agent": "nexa-math-stem",
+      "grade": "{{input.grade}}",
+      "max_tokens": 400,
+      "prompt": "Problem: {{input.problem}}\nNEXA understood it as: {{steps.compute.result.understood}}\nA good first step: {{steps.compute.result.first_step}}\n\nGive the student one short hint for the next step only. Do not give the answer or any later step.\n\nFormat: use exactly this Markdown heading: ## Hint.",
+      "policy": {
+        "timeout_s": 120,
+        "max_attempts": 2,
+        "backoff_s": 2
+      },
+      "next": "hinted"
+    },
+    {
+      "id": "hinted",
+      "type": "respond",
+      "title": "The hint",
+      "output": "{{steps.hint.output}}\n\nWhen you have an answer, choose check and NEXA's math engine will check it."
+    },
+    {
+      "id": "check",
+      "type": "route",
+      "title": "Is the student's answer right? (decided by the engine)",
+      "rules": [
+        {
+          "when": [
+            {
+              "field": "steps.compute.result.answer_correct",
+              "equals": true
+            }
+          ],
+          "goto": "correct",
+          "reason": "the engine agrees"
+        },
+        {
+          "when": [
+            {
+              "field": "steps.compute.result.answer_correct",
+              "equals": false
+            }
+          ],
+          "goto": "feedback",
+          "reason": "the engine disagrees"
+        }
+      ],
+      "default": "unreadable"
+    },
+    {
+      "id": "correct",
+      "type": "respond",
+      "title": "Correct",
+      "output": "Your answer {{input.answer}} is correct. NEXA's math engine got the same result and checked it.\n\n{{steps.compute.result.text}}"
+    },
+    {
+      "id": "feedback",
+      "type": "agent",
+      "title": "Feedback on a wrong answer",
+      "agent": "nexa-math-stem",
+      "grade": "{{input.grade}}",
+      "max_tokens": 600,
+      "prompt": "Problem: {{input.problem}}\nThe student's answer: {{input.answer}}\nNEXA's math engine found this answer is not correct. The engine's working (for you, not to copy to the student):\n{{steps.compute.result.steps_text}}\n\nHelp the student find the mistake themselves: say which step to check again and why, and give a hint. Do not give the correct final answer.\n\nFormat: use exactly these Markdown headings, in this order: ## What to check, ## Hint.",
+      "policy": {
+        "timeout_s": 120,
+        "max_attempts": 2,
+        "backoff_s": 2
+      },
+      "next": "feedback_given"
+    },
+    {
+      "id": "feedback_given",
+      "type": "respond",
+      "title": "Not yet correct",
+      "output": "Your answer {{input.answer}} is not correct yet (checked by NEXA's math engine).\n\n{{steps.feedback.output}}\n\nTry again and choose check."
+    },
+    {
+      "id": "unreadable",
+      "type": "respond",
+      "title": "The answer could not be read",
+      "output": "NEXA could not read your answer as a number or expression. Write it like 15, 3/4, x = 6 or 2.5 m/s and choose check again."
+    },
+    {
+      "id": "ambiguous",
+      "type": "respond",
+      "title": "Not clear enough to compute",
+      "output": "The problem is not clear enough to compute: {{steps.compute.result.reason}}\n\nAdd the missing information and ask again."
+    },
+    {
+      "id": "unsupported",
+      "type": "respond",
+      "title": "Outside what NEXA computes and checks",
+      "output": "NEXA can't compute this with its checked methods: {{steps.compute.result.reason}}\n\nNEXA does not guess results or use formulas it has not verified. Ask your teacher, or rewrite the problem with the numbers and what to find."
+    },
+    {
+      "id": "needs_description",
+      "type": "respond",
+      "title": "Diagram problems need a description",
+      "output": "I can't see diagrams or pictures yet. Describe it in words: the shapes, the labels and every number with its unit, and what you need to find."
+    },
+    {
+      "id": "engine_unavailable",
+      "type": "respond",
+      "title": "The math engine cannot be reached",
+      "output": "NEXA's math engine cannot be reached right now, so nothing was computed. Please try again later."
+    },
+    {
+      "id": "personal_data",
+      "type": "respond",
+      "title": "Contact details refused",
+      "output": "Please remove names and contact details and ask again."
+    },
+    {
+      "id": "unknown_mode",
+      "type": "respond",
+      "title": "Unknown mode",
+      "output": "Choose a mode: solve (the worked result), hint (a hint for the next step) or check (check your answer)."
+    }
+  ]
+}
