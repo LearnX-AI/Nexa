@@ -90,9 +90,10 @@ FORMULAS: dict[str, Formula] = {f.id: f for f in [
 
 
 def catalogue() -> str:
-    """The list the agent chooses from: id, name, equation and variables."""
+    """The list the agent chooses from: id, equation, and each variable's
+    meaning and SI unit."""
     lines = []
     for f in FORMULAS.values():
-        vs = ", ".join(f"{k} = {m}" + (f" [{u}]" if u else "") for k, (m, u) in f.variables.items())
-        lines.append(f"{f.id}: {f.name}: {f.equation}  ({vs})")
+        vs = "; ".join(f"{k} {m}" + (f" {u}" if u else "") for k, (m, u) in f.variables.items())
+        lines.append(f"{f.id}: {f.equation.replace('**', '^')} ({vs})")
     return "\n".join(lines)

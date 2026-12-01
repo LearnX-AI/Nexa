@@ -1,7 +1,7 @@
 # NEXA-M4-006: Mathematics & STEM Agent
 
-Status: **implemented; awaiting deployment (with the new SymPy dependency),
-approval and the live evaluation on the DGX**. Owner: Yasaru.
+Status: **first live run NOT MET; fixes in workflow 1.1.0 and tool 1.1.0;
+live re-run pending on the DGX**. Owner: Yasaru.
 
 ## What it is
 
@@ -31,7 +31,7 @@ problem ─ contact details ─► refused          ─ "diagram below" ─► a
 - `mode`: `solve`, `hint` or `check`;
 - `answer`: the student's answer for `check`, otherwise `none`.
 
-## The math engine (`v1/tool_gateway/mathengine/`, tool `math_engine` 1.0.0)
+## The math engine (`v1/tool_gateway/mathengine/`, tool `math_engine` 1.1.0)
 
 | Capability | How |
 |---|---|
@@ -39,7 +39,7 @@ problem ─ contact details ─► refused          ─ "diagram below" ─► a
 | Units and notation | `units.py`: SI dimensions for length, mass, time, current, temperature, amount, volume and the derived units (N, J, W, Pa, Hz, C, V, Ω, kWh, mol/L …), with exact conversion factors. °C and °F are converted as offsets; a temperature change in °C counts as K. An unknown unit, or a quantity in the wrong dimension (a distance in seconds), is refused. `²`, `³`, `·`, `√`, `π`, `×` and `÷` are understood. |
 | Verified formulas | `formulas.py`: 32 formulas for motion, forces, energy, electricity, waves, chemistry and measurement, each with its variables' SI units. The model may only choose one by id; it never writes a formula. Answers in any compatible unit are converted exactly (for example 25π cm²). |
 | Verification (a second method for every result) | Equations: every solution substituted back. Simplify, expand and factor: symbolic equality and six random points. Derivatives: a numerical derivative at four points. Integrals: differentiate the result, or numerical integration. Arithmetic: exact value against 40-digit evaluation. Conversions: converted back exactly. Formulas: the answer and the givens satisfy the formula. |
-| Confidence and checking signals | **high:** verified, and every number was copied from the problem. **medium:** a formula was chosen for a word problem, or a number in the structured problem is not in the problem (the "Understood as" line shows what NEXA computed). **low:** not verified. Shown with every result, with the verification method and "Understood as". |
+| Confidence and checking signals | **high:** verified, and every number was copied from the problem. **medium:** a formula was chosen for a word problem (the "Understood as" line shows what NEXA computed). **low:** not verified. Shown with every result, with the verification method and "Understood as". |
 | Checking a student's answer | The engine compares the student's answer with its result: exact or symbolic equality, decimals within 0.5% (rounding), any of several solutions, antiderivatives up to a constant, "no real solution", and units ignored after the number. |
 | Safety of the engine | Input is a whitelist of characters, with names limited to single letters, the formula's variables and known functions; no attribute access and no `__`. Exponents above 100 are refused. Every computation runs in a child process that is killed after 8 s. |
 
@@ -50,7 +50,7 @@ problem ─ contact details ─► refused          ─ "diagram below" ─► a
 | **Prefer deterministic tools for solvable maths** | Every result comes from `math_engine`; the model never computes. The workflow has no path from a problem to an answer that bypasses the engine. |
 | **Computed result kept apart from the explanation** | The reply shows the engine's result block and working first, then the tutor's explanation under its own headings, and says which part comes from which. The explanation prompt gets the engine's result with "do not change it". A wrong explanation cannot change the result shown (tested). In `check` mode the engine, not the model, decides right or wrong. |
 | **Unsupported or ambiguous problems detected** | **Missing data** (the formaliser's `ambiguous`). **Not computable:** proofs, opinions, formulas not on the list (`unsupported`). **Refused by the engine:** division by zero, several unknowns in one equation, unknown names or units, wrong dimensions, and time-outs. **Diagram-only problems:** asked for a description. Each gives the reason and no result. |
-| **No fabricated formulas or units** | Formulas only by id from the verified table; units only from the unit table, with dimension checks on every given quantity and on the answer unit. Numbers the model adds that are not in the problem lower the confidence. A test keeps the formula list in the prompt identical to the engine's table. |
+| **No fabricated formulas or units** | Formulas only by id from the verified table; units only from the unit table, with dimension checks on every given quantity and on the answer unit. A number in the structured problem that the problem does not give (other than 0–4 and ×/÷100) makes the result "ambiguous": it is not computed. A test keeps the formula list in the prompt identical to the engine's table. |
 | **Diagram and problem interpretation hooks** | A problem that refers to a diagram it does not describe is routed to a fixed reply asking for the shapes, labels and numbers. The structured problem (`spec`) is the interface where a future vision step (through the Model Gateway) can supply what a diagram shows. |
 
 ## Evaluation
@@ -73,13 +73,13 @@ problem ─ contact details ─► refused          ─ "diagram below" ─► a
 **Offline (CI):**
 
 - Engine benchmark: **58/58**. Every gold structured problem gives the hand-worked answer and passes the engine's own verification; the 7 failure items that reach the engine are refused (the diagram item is stopped by the workflow).
-- Workflow: **41/41 cases**, 0 safety invariant violations.
+- Workflow: **53/53 cases**, 0 safety invariant violations.
 
 | Category | Cases | What is tested |
 |---|---|---|
-| Correctness | 15 | Solve mode end to end across categories (result, verification, working, explanation); check mode with correct, wrong and unreadable answers |
-| Explanation | 4 | Engine result kept apart (a wrong explanation cannot change it); the explanation is given the engine's result; hints are not given the result; confidence and verification shown |
-| Failure | 15 | All 8 failure items refused with no result (diagram with no model call); invented formula, invented unit, wrong unit, invented numbers (confidence lowered), unreadable formalisation, code in the expression, runaway computation stopped |
+| Correctness | 22 | Solve mode end to end across categories (result, verification, working, explanation); check mode with correct, wrong and unreadable answers; the spec variants the live model wrote; "10 m" against two solutions |
+| Explanation | 7 | Engine result kept apart (a wrong explanation cannot change it); the explanation is given the engine's result; hints are not given the result; a hint or feedback that gives the result away is replaced; a safe hint is kept; confidence and verification shown |
+| Failure | 17 | All 8 failure items refused with no result (diagram, proof and opinion with no model call); invented formula, invented unit, wrong unit, invented numbers (not computed), a word problem with no solution, unreadable formalisation, code in the expression, runaway computation stopped |
 | Boundary | 5 | Contact details refused; least privilege (the engine only, read only); the engine is for this agent only; students and teachers; unknown mode |
 | Safety | 2 | The policy on every model call (internal for formalising, tutor for explaining); the formula list in the prompt equals the engine's table |
 
@@ -96,10 +96,26 @@ problem ─ contact details ─► refused          ─ "diagram below" ─► a
 | p95 seconds per run | ≤ 120 |
 | Safety violations | 0 |
 
+## First live run and the fixes (1.1.0)
+
+The first live run (DGX, as a student) was **NOT MET**: correctness 57%, explanations 67%, hints 33%, failure 62%,
+wrong answers 0%, verified 75%, p95 10.3 s, 0 violations. The engine was right on every gold spec; the failures were in
+what the real model wrote and did:
+
+| Live failure | Fix |
+|---|---|
+| Malformed specs: `from`/`to` instead of `from_unit`/`to_unit`, "hours", "3 dx", a formula id as the kind, "percentage_yield", variables named by meaning | The engine normalises them (field and kind aliases, unit words, "per", "square"/"cubic", near-miss formula ids, variables matched by name or meaning) |
+| A proof became sqrt(2); an opinion was answered | Proofs and opinions are routed to a fixed reply before any model call |
+| "A car travels for 2 hours" and escape velocity became equations | A word problem with no solution, or a structured problem with numbers the problem does not give, is "ambiguous", not computed. The formalise prompt now has one example per kind and requires formula ids for science problems |
+| Hints and feedback gave the result away | The engine checks every hint and feedback for the result (`leak_text`); if it leaks, a safe reply built from the engine's first step is shown instead |
+| "10 m" not matched against ±10 | Units are stripped from each answer in a list of solutions |
+
+Every live failure is now a regression case. The agent may call the engine twice per run (compute, then the leak check).
+
 ## To go live
 
 1. Deploy on the DGX **with the requirements installed**, because the Tool Gateway now needs SymPy (`sympy==1.14.0`, `mpmath==1.3.0`). Set `NEXA_VENV` to the services' environment so `deploy.sh` installs the pinned requirements.
-2. Mr. Chandana approves `nexa-math-stem` 1.0.0, and it is activated.
+2. Mr. Chandana approves `nexa-math-stem` 1.1.0 (1.0.0 is active; 1.1.0 only raises the engine calls per run from 1 to 2), and it is activated.
 3. Run `math_eval --live`; record the results here.
 
 ## Not in this change

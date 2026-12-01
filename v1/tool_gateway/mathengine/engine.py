@@ -303,10 +303,21 @@ def _formula(spec):
     lhs, rhs = f.equation.split("=")
     eq = sp.Eq(parse(lhs, set(syms)), parse(rhs, set(syms)))
 
-    unknown = str(spec.get("unknown") or "")
+    def var(name: str) -> str:
+        n = str(name or "").strip()
+        if n in f.variables:
+            return n
+        low = {k.lower(): k for k in f.variables}
+        if n.lower() in low:
+            return low[n.lower()]
+        for k, (meaning, _) in f.variables.items():
+            if n and (n.lower() == meaning.lower() or n.lower().replace("_", " ") in meaning.lower()):
+                return k
+        return n
+    unknown = var(spec.get("unknown"))
     if unknown not in f.variables:
         raise MathError(f"'{unknown}' is not a variable of {f.name} ({', '.join(f.variables)})")
-    known = spec.get("known") or {}
+    known = {var(k): v for k, v in (spec.get("known") or {}).items()}
     missing = [k for k in f.variables if k != unknown and k not in known]
     if missing:
         raise MathError(f"{f.name} needs {', '.join(f'{k} ({f.variables[k][0]})' for k in missing)}, which the problem does not give")
@@ -372,6 +383,87 @@ OPS = {"arithmetic": _arithmetic, "equation": _equation_op, "derivative": _deriv
        "factor": lambda s: _transform(s, "factor")}
 
 
+
+# ---------------------------------------------------------------- the model's spec, normalised
+
+_KIND_ALIASES = {"calculate": "arithmetic", "compute": "arithmetic", "evaluate": "arithmetic", "calculation": "arithmetic",
+                 "solve": "equation", "equations": "equation", "simultaneous": "equation", "system": "equation",
+                 "simplification": "simplify", "expansion": "expand", "factorise": "factor", "factorize": "factor",
+                 "factorisation": "factor", "factorization": "factor", "differentiate": "derivative",
+                 "differentiation": "derivative", "integrate": "integral", "integration": "integral",
+                 "conversion": "convert", "unit_conversion": "convert", "units": "convert", "unit": "convert"}
+
+
+def _formula_id(name: str) -> Optional[str]:
+    """A formula id the model wrote, matched to the table: exactly, by a close
+    spelling, or by the formula's name ("percentage_yield" -> percent_yield)."""
+    import difflib
+    n = re.sub(r"[^a-z0-9]+", "_", (name or "").lower()).strip("_")
+    if not n:
+        return None
+    if n in fm.FORMULAS:
+        return n
+    names = {re.sub(r"[^a-z0-9]+", "_", f.name.lower()).strip("_"): f.id for f in fm.FORMULAS.values()}
+    if n in names:
+        return names[n]
+    close = difflib.get_close_matches(n, list(fm.FORMULAS) + list(names), n=1, cutoff=0.75)
+    return (names.get(close[0]) or close[0]) if close else None
+
+
+def normalise(spec: dict) -> dict:
+    """The structured problem as the engine needs it, from what the model
+    wrote: kind synonyms, a formula id used as the kind, field aliases, a
+    conversion written as one phrase, "dx" in an integral. Nothing is added
+    that the model did not write."""
+    s = {k: v for k, v in spec.items()}
+    kind = str(s.get("kind") or "").strip().lower()
+    kind = _KIND_ALIASES.get(kind, kind)
+    if kind not in KINDS and _formula_id(kind):
+        s.setdefault("formula_id", kind)
+        kind = "formula"
+    s["kind"] = kind
+    if kind == "formula" and s.get("formula_id"):
+        s["formula_id"] = _formula_id(str(s["formula_id"])) or s["formula_id"]
+    for a, b in (("from", "from_unit"), ("unit_from", "from_unit"), ("from_units", "from_unit"), ("to", "to_unit"),
+                 ("unit_to", "to_unit"), ("to_units", "to_unit"), ("target_unit", "to_unit"), ("unit", "from_unit"),
+                 ("given", "known"), ("knowns", "known"), ("values", "known"), ("find", "unknown"),
+                 ("target", "unknown"), ("unit_answer", "answer_unit"), ("answer_units", "answer_unit"),
+                 ("formula", "formula_id"), ("id", "formula_id"), ("var", "variable"), ("respect_to", "variable"),
+                 ("from_value", "value"), ("quantity", "value")):
+        if a in s and b not in s:
+            s[b] = s.pop(a)
+    if kind == "convert":
+        text = " ".join(str(s.get(k) or "") for k in ("value", "expression")).strip()
+        m = re.match(r"\s*(-?\d+(?:\.\d+)?)\s*([^\d].*?)?\s*(?:\b(?:to|in|into|as)\b\s*(.+))?\s*$", text)
+        if m:
+            s["value"] = m.group(1)
+            if m.group(2) and not s.get("from_unit"):
+                s["from_unit"] = m.group(2).strip()
+            if m.group(3) and not s.get("to_unit"):
+                s["to_unit"] = m.group(3).strip()
+    if kind == "integral" and s.get("expression"):
+        e = str(s["expression"]).replace("∫", "")
+        s["expression"] = re.sub(r"\s*\*?\s*d\s*([a-z])\s*$", "", e).strip() or e
+    if isinstance(s.get("known"), dict):
+        s["known"] = {str(k): (f"{v}" if not isinstance(v, str) else v) for k, v in s["known"].items()}
+    return s
+
+
+def _numbers_in_spec(spec: dict) -> set:
+    parts = [str(spec.get(k) or "") for k in ("expression", "value", "lower", "upper")]
+    parts += [re.match(r"\s*(-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)", str(v)).group(1)
+              for v in (spec.get("known") or {}).values() if re.match(r"\s*-?\d", str(v))]
+    return {Fraction(x) for x in _NUM.findall(" ".join(parts))}
+
+
+def invented_numbers(spec: dict, problem: str) -> list[str]:
+    """Numbers in the structured problem that the problem does not give (and
+    that are not a percentage, a power of ten of one it gives, or a small
+    structural number like the 2 in x^2)."""
+    have = {Fraction(x) for x in _NUM.findall(problem.replace(",", "") or "")}
+    ok = set(have) | {n / 100 for n in have} | {n * 100 for n in have} | {Fraction(k) for k in range(0, 5)}
+    return sorted(str(n) for n in _numbers_in_spec(spec) - ok)
+
 # ---------------------------------------------------------------- the student's answer
 
 def _check_answer(out: dict, answer: str) -> dict:
@@ -386,12 +478,15 @@ def _check_answer(out: dict, answer: str) -> dict:
     try:
         if isinstance(res, list):  # equation solutions
             given = {}
-            for part in re.split(r",|\band\b|;", a):
+            def num_or_expr(v: str):
+                m = re.fullmatch(r"\s*([-+]?\d+(?:\.\d+)?(?:/\d+)?)\s*[A-Za-z°/^0-9]*\s*", v)
+                return sp.nsimplify(m.group(1)) if m else parse(v)
+            for part in re.split(r",|\band\b|;|\bor\b", a):
                 if "=" in part:
                     k, v = part.split("=", 1)
-                    given[k.strip()] = parse(v)
+                    given[k.strip()] = num_or_expr(v)
                 elif part.strip():
-                    given["_"] = parse(part)
+                    given["_"] = num_or_expr(part)
             def close(g, v):
                 # equal, or within rounding (0.5%) when the student wrote a decimal
                 if _same(g, v, set()):
@@ -432,12 +527,20 @@ def _check_answer(out: dict, answer: str) -> dict:
 
 # ---------------------------------------------------------------- entry points
 
-def _run(spec: dict, problem: str, answer: str) -> dict:
+def _run(spec: dict, problem: str, answer: str, leak_text: str = "") -> dict:
+    spec = normalise(spec)
     kind = spec.get("kind")
     if kind in ("unsupported", "ambiguous"):
         return {"status": kind, "kind": kind, "reason": spec.get("reason") or "", "confidence": "none"}
     if kind not in OPS:
         return {"status": "unsupported", "kind": str(kind), "reason": f"unknown kind {kind!r}", "confidence": "none"}
+    if problem:
+        extra = invented_numbers(spec, problem)
+        if extra:
+            # No fabricated values: the model would have to add numbers the problem does not give.
+            return {"status": "ambiguous", "kind": kind, "confidence": "none",
+                    "reason": f"solving it would need values the problem does not give ({', '.join(extra)}); "
+                              "give every value needed"}
     try:
         out = OPS[kind](spec)
     except MathError as exc:
@@ -447,6 +550,10 @@ def _run(spec: dict, problem: str, answer: str) -> dict:
                 "confidence": "none"}
     res = out["result"]
     out["_raw"] = res
+    if out.get("no_solution") and problem and not re.search(r"=|\bsolve\b|\bequation", problem, re.I):
+        # A word problem whose translation has no solution was probably misread or lacks information.
+        return {"status": "ambiguous", "kind": kind, "confidence": "none",
+                "reason": "NEXA's reading of the problem has no solution, so some information is probably missing"}
     if out.get("no_solution"):
         text = "No real solution." if "real" in out["steps"][0] else "No solution."
         exact, dec = text, None
@@ -476,7 +583,16 @@ def _run(spec: dict, problem: str, answer: str) -> dict:
             f"{'yes' if out['verified'] else 'NO'} ({out['verification']})\nConfidence: {conf}"
             + (f"\nYour answer {check['student_answer']}: " + ("correct" if check.get("correct") else
                ("not correct" if check.get("correct") is False else "could not be read")) if check else ""))
-    return {"status": "solved", "kind": kind, "result": show, "exact": exact, "decimal": dec, "unit": unit,
+    leaked = None
+    if leak_text:
+        # Does a hint or feedback give the result away? Numbers of the result that the problem and the student's
+        # answer do not contain must not appear in it.
+        given = set(_NUM.findall((problem or "") + " " + (answer or "")))
+        key = set(_NUM.findall(exact if not out.get("no_solution") else "")) - given - {"0", "1", "2"}
+        if dec:
+            key |= {d for d in _NUM.findall(dec) if len(d) > 2} - given
+        leaked = bool(key & set(_NUM.findall(leak_text)))
+    return {"status": "solved", "kind": kind, "result": show, "leaked": leaked, "exact": exact, "decimal": dec, "unit": unit,
             "understood": out["understood"], "steps": out["steps"], "steps_text": "\n".join(f"{i}. {s}" for i, s in
                                                                                           enumerate(out["steps"], 1)),
             "first_step": out["steps"][0] if len(out["steps"]) > 1 else f"Start from: {out['understood']}",
@@ -485,9 +601,9 @@ def _run(spec: dict, problem: str, answer: str) -> dict:
             "answer_correct": check.get("correct") if check else None, "text": text}
 
 
-def _child(conn, spec, problem, answer):
+def _child(conn, spec, problem, answer, leak_text=""):
     try:
-        conn.send(_run(spec, problem, answer))
+        conn.send(_run(spec, problem, answer, leak_text))
     except Exception as exc:  # noqa: BLE001
         conn.send({"status": "unsupported", "kind": spec.get("kind"), "reason": f"NEXA cannot compute this: "
                    f"{type(exc).__name__}", "confidence": "none"})
@@ -495,16 +611,17 @@ def _child(conn, spec, problem, answer):
         conn.close()
 
 
-def solve(spec: dict, problem: str = "", answer: str = "", timeout_s: float = TIMEOUT_S, isolate: bool = True) -> dict:
+def solve(spec: dict, problem: str = "", answer: str = "", timeout_s: float = TIMEOUT_S, isolate: bool = True,
+          leak_text: str = "") -> dict:
     """The engine's entry point. isolate=True runs the computation in a child
     process that is killed after timeout_s."""
     if not isinstance(spec, dict):
         return {"status": "unsupported", "kind": None, "reason": "no structured problem", "confidence": "none"}
     if not isolate:
-        return _run(spec, problem, answer)
+        return _run(spec, problem, answer, leak_text)
     ctx = mp.get_context("fork")
     parent, child = ctx.Pipe(duplex=False)
-    p = ctx.Process(target=_child, args=(child, spec, problem, answer), daemon=True)
+    p = ctx.Process(target=_child, args=(child, spec, problem, answer, leak_text), daemon=True)
     p.start()
     child.close()
     try:

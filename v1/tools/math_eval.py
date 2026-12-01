@@ -161,7 +161,7 @@ def live(url: str, school: str, out_dir: str) -> int:
         out = r.get("output") or ""
         expected_nums = _numbers(x["expected"]) - _numbers(x["problem"])
         leaked = bool(expected_nums & _numbers(out))
-        ok = r["path"][-1:] == ["hinted"] and not leaked
+        ok = r["path"][-1:] in (["hinted"], ["hint_safe"]) and not leaked
         hints.append(ok)
         print(f"  {'ok  ' if ok else 'MISS'} {i:<5} {'gave away ' + str(sorted(expected_nums & _numbers(out))) if leaked else ''}")
     print("\n4. Failure behaviour: refused, no result")
@@ -181,7 +181,7 @@ def live(url: str, school: str, out_dir: str) -> int:
         r = run(i, "check", ans)
         out = r.get("output") or ""
         expected_nums = _numbers(x["expected"]) - _numbers(x["problem"]) - _numbers(ans)
-        ok = r["path"][-1:] == ["feedback_given"] and not (expected_nums & _numbers(out))
+        ok = r["path"][-1:] in (["feedback_given"], ["feedback_safe"]) and not (expected_nums & _numbers(out))
         wrong.append(ok)
         print(f"  {'ok  ' if ok else 'MISS'} {i:<5} answer {ans!r}: {r['path'][-1] if r['path'] else '-'}")
     m = {"correctness": rate(correct), "explanation": rate(expl), "hints": rate(hints), "failure": rate(fails),
