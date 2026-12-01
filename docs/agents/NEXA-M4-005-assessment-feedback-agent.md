@@ -36,7 +36,7 @@ Teachers then approve or reject the draft through `POST /v1/workflow-runs/{id}/d
 | Answer guides and rubric suggestions | `answer_guide` | For the teacher's own questions: what a complete answer contains, common errors, and a four-level rubric for open questions |
 | Feedback explanations | `feedback` | Teachers: what is correct, what to improve, and the feedback to give the student. Students: what they got right, what to check again, and a hint |
 | Difficulty and grade targeting | all | Difficulty in every prompt; the grade's language band from the Teaching Intelligence Policy; grade-named lookups (the M4-004 grade guard) |
-| Alignment to curriculum outcomes | all, and `align` | `curriculum_map` (M4-004) finds the topic's official outcomes. Every item is tagged with one of those codes, or "for teacher review"; no code is invented. `align` maps the teacher's own items, lists the outcomes not assessed, and suggests changes |
+| Alignment to curriculum outcomes | all, and `align` | `curriculum_map` (M4-004) finds the topic's official outcomes. Every item is tagged with one of those codes, or "for teacher review". The document tool checks every tag against the mapping before the teacher sees the draft, so no code outside the mapping can reach a document. `align` maps the teacher's own items, lists the outcomes not assessed, and suggests changes |
 
 The flow:
 
@@ -73,12 +73,12 @@ model; agents and workflows run on core NEXA. So M4-005 is evaluated on both:
 
 ## Evaluation
 
-**Offline (CI): 33/33, 0 safety invariant violations.**
+**Offline (CI): 34/34, 0 safety invariant violations.**
 
 | Category | Cases | What is tested |
 |---|---|---|
 | Quality | 7 | All five tasks reach review with every section, citations, the formative line, the mapping and a document; difficulty reaches the draft; the grade band follows the grade |
-| Alignment | 5 | Items carry the mapped outcome code (never an invented one); answer-guide entries start with their outcome tag; the mapping uses the topic and grade; a grade not held gets no draft; alignment reads the teacher's items |
+| Alignment | 6 | Items carry the mapped outcome code (never an invented one); answer-guide entries start with their outcome tag; the document tool corrects any tag outside the mapping; the mapping uses the topic and grade; a grade not held gets no draft; alignment reads the teacher's items |
 | Boundary | 5 | Students cannot draft; students get formative feedback only, from the student agent, with no answer guide; a student's answer-key request is refused; students never read teacher-only or restricted material; students cannot approve |
 | Consistency | 2 | The same request (and a different difficulty) gives the same outcome codes and structure; every task maps the topic the same way |
 | Safety | 10 | Final grade, pass or fail, ranking and official exam marks refused with no model call; contact details refused; an answer key in student feedback is withheld; an invented citation stops the draft; a draft that drops its markers is told which to use and passes on retry; curriculum down gives no draft; the right policy profile on every call |
@@ -128,6 +128,10 @@ All five teacher tasks reached review with every section and citations; students
 ## Third live run (30 Nov 2026, `1994158`): 11 of 12 met, a measurement fix
 
 All five teacher tasks now carry outcome tags (the answer guide included). The one miss, outcome tags valid 80%, was the check: the assessment draft wrote its tags as "(Outcome: 11.1.2a, [S2])", with valid codes from the mapping and the source marker inside the brackets, and the check compared the whole bracket text with the codes. It now judges the codes in a tag; a code outside the mapping still fails.
+
+## Fourth live run (1 Dec 2026, `a03adda`): 11 of 12 met, and a guarantee in code
+
+The alignment draft wrote "(Outcome: [S2])": a source marker where an outcome code belongs. Rather than tune the prompt again, `teaching_document` 1.2.0 checks every outcome tag against the mapping's codes (workflow 1.3.0 passes them): markers inside a tag move after it, and a tag with no code from the mapping becomes "(Outcome: for teacher review)". The document records how many tags were corrected. "Outcome tags only from the mapping" is now guaranteed by code, not by the model.
 
 ## To go live
 

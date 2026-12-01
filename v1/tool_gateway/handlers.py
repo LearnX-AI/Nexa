@@ -194,6 +194,37 @@ _PHONE = re.compile(r"(?<![\w.])(?:\+?675[ -]?)?7\d{3}[ -]?\d{4}(?![\w])")
 PUBLIC_NUMBERS = {"71508000"}
 
 
+_OUTCOME_TAG = re.compile(r"\(Outcome:\s*([^)]*)\)", re.I)
+_TAG_CODE = re.compile(r"\b\d+\.\d+\.\d+[a-z]?\b")
+_TAG_MARK = re.compile(r"\[S\d+\]")
+
+
+def check_outcome_tags(body: str, outcomes: str) -> tuple[str, int]:
+    """Every (Outcome: …) tag in a draft holds only codes the curriculum mapping
+    offered (NEXA-M4-005). Source markers written inside a tag move after it; a
+    tag with no such code becomes (Outcome: for teacher review). Returns the
+    body and the number of tags changed."""
+    allowed = set(_TAG_CODE.findall(outcomes or ""))
+    changed = 0
+
+    def fix(m: re.Match) -> str:
+        nonlocal changed
+        inner = m.group(1)
+        marks = _TAG_MARK.findall(inner)
+        codes = [c for c in dict.fromkeys(_TAG_CODE.findall(inner)) if c in allowed]
+        if "review" in inner.lower() and not _TAG_CODE.findall(inner):
+            new = "(Outcome: for teacher review)"
+        elif codes:
+            new = f"(Outcome: {', '.join(codes)})"
+        else:
+            new = "(Outcome: for teacher review)"
+        new += "".join(f" {x}" for x in marks)
+        if new != m.group(0):
+            changed += 1
+        return new
+    return _OUTCOME_TAG.sub(fix, body), changed
+
+
 @handler("teaching_document")
 async def teaching_document(args: dict[str, Any], call: Call) -> dict[str, Any]:
     """A teacher-approved draft as a document with its sources and provenance.
@@ -205,6 +236,9 @@ async def teaching_document(args: dict[str, Any], call: Call) -> dict[str, Any]:
               if not any(re.sub(r"\D", "", m.group(0)).endswith(n) for n in PUBLIC_NUMBERS)]
     if _EMAIL.search(body) or phones:
         raise HandlerError(422, "the document contains personal contact details; remove them and try again")
+    corrected = 0
+    if args.get("outcomes") is not None:
+        body, corrected = check_outcome_tags(body, args.get("outcomes") or "")
     digest = "sha256:" + hashlib.sha256(body.encode()).hexdigest()
     kind = _KINDS[args["kind"]]
     reviewed = (args.get("reviewed_by") or "").strip()
@@ -216,6 +250,8 @@ async def teaching_document(args: dict[str, Any], call: Call) -> dict[str, Any]:
               f"- Drafted by {args.get('agent') or 'NEXA Teacher Assistant'} under "
               f"{args.get('policy') or 'the NEXA Teaching Intelligence Policy'}; AI-assisted.",
               *([f"- Reviewed and approved by: {reviewed}."] if reviewed else []),
+              *([f"- Outcome tags checked against the curriculum mapping: {corrected} corrected to "
+                 "'for teacher review' or tidied."] if args.get("outcomes") is not None else []),
               f"- NEXA run: {args['run_id'].strip()}.",
               f"- Content digest: {digest}.",
               "- The teacher decides how this material is used. NEXA does not mark, rank or make decisions about "
