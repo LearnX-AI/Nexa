@@ -490,3 +490,23 @@ async def curriculum_map(args: dict[str, Any], call: Call) -> dict[str, Any]:
             "outcomes": outcomes, "outcomes_text": outcomes_text, "also_grades": also, "confidence": confidence, "agreement": agreement,
             "sources": [_src(h) for h in same[:5]], "official_sources": [_src(h) for h in official[:3]],
             "note": " ".join(notes) or None, "text": "\n".join(lines)}
+
+
+# ---------------------------------------------------------------- mathematics (NEXA-M4-006)
+
+@handler("math_engine")
+async def math_engine(args: dict[str, Any], call: Call) -> dict[str, Any]:
+    """The deterministic math engine on a structured problem the agent wrote.
+    The computation runs in a separate process with a time limit."""
+    import asyncio
+
+    from .mathengine import engine
+    spec = engine.spec_from_text(args["spec"])
+    out = await asyncio.to_thread(engine.solve, spec, args.get("problem") or "", args.get("answer") or "")
+    out.pop("_raw", None)
+    if out["status"] != "solved":
+        why = out.get("reason") or "not supported"
+        out["text"] = ("NEXA could not compute this: " if out["status"] == "unsupported" else
+                       "The problem is not clear: ") + why
+    out["spec"] = spec
+    return out

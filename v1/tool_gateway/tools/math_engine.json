@@ -1,0 +1,68 @@
+{
+  "tool_version": "nexa.tool/1.0",
+  "id": "math_engine",
+  "name": "Math engine",
+  "version": "1.0.0",
+  "owner": "NEXA AI engineering (Yasaru)",
+  "description": "Deterministic mathematics (NEXA-M4-006): exact arithmetic, equations and systems, simplify, expand, factor, derivatives, integrals, unit conversion and the verified formula table, from a structured problem (spec). Every result is verified by a second method and carries a confidence; a student's answer can be checked against it. Unsupported, ambiguous or unsafe input is refused with the reason. Runs no model and reads no data.",
+  "state": "active",
+  "input_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "spec"
+    ],
+    "properties": {
+      "spec": {
+        "type": "string",
+        "minLength": 2,
+        "maxLength": 4000
+      },
+      "problem": {
+        "type": "string",
+        "maxLength": 4000
+      },
+      "answer": {
+        "type": "string",
+        "maxLength": 400
+      }
+    }
+  },
+  "permission": "model.invoke",
+  "scopes": {
+    "compute": {
+      "description": "Computation only; reads and writes no data.",
+      "roles": [
+        "student",
+        "teacher",
+        "school_admin",
+        "ai_engineer",
+        "admin",
+        "platform_admin"
+      ]
+    }
+  },
+  "default_scopes": [
+    "compute"
+  ],
+  "allowed_agents": {
+    "nexa-math-stem": [
+      "compute"
+    ]
+  },
+  "timeout_s": 15,
+  "rate_limit": {
+    "per_user_per_minute": 30,
+    "per_tool_per_minute": 1200
+  },
+  "max_output_bytes": 16384,
+  "side_effects": "read",
+  "data": {
+    "returns": "public",
+    "leaves_nexa": false
+  },
+  "implementation": {
+    "kind": "builtin",
+    "handler": "math_engine"
+  }
+}

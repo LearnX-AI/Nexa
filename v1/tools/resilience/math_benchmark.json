@@ -1,0 +1,837 @@
+{
+ "benchmark": "nexa-m4-006-math-stem",
+ "version": "1.0.0",
+ "note": "Expected answers worked by hand and cross-checked by the engine; gold_spec is the structured problem a correct formalisation gives. Failure items must not produce a result: needs_description (diagram), unsupported or ambiguous (ambiguous and unsupported are both acceptable refusals).",
+ "items": [
+  {
+   "id": "ar01",
+   "category": "arithmetic",
+   "grade": "7",
+   "problem": "What is 3/4 + 2/5?",
+   "gold_spec": {
+    "kind": "arithmetic",
+    "expression": "3/4 + 2/5"
+   },
+   "expected": "23/20",
+   "expected_status": "solved"
+  },
+  {
+   "id": "ar02",
+   "category": "arithmetic",
+   "grade": "8",
+   "problem": "What is 15% of 240?",
+   "gold_spec": {
+    "kind": "arithmetic",
+    "expression": "15% * 240"
+   },
+   "expected": "36",
+   "expected_status": "solved"
+  },
+  {
+   "id": "ar03",
+   "category": "arithmetic",
+   "grade": "7",
+   "problem": "Find 2/3 of 54.",
+   "gold_spec": {
+    "kind": "arithmetic",
+    "expression": "2/3 * 54"
+   },
+   "expected": "36",
+   "expected_status": "solved"
+  },
+  {
+   "id": "ar04",
+   "category": "arithmetic",
+   "grade": "7",
+   "problem": "Calculate -7 + (-5) x 3.",
+   "gold_spec": {
+    "kind": "arithmetic",
+    "expression": "-7 + (-5)*3"
+   },
+   "expected": "-22",
+   "expected_status": "solved"
+  },
+  {
+   "id": "ar05",
+   "category": "arithmetic",
+   "grade": "8",
+   "problem": "Work out 2.5 x 4.2.",
+   "gold_spec": {
+    "kind": "arithmetic",
+    "expression": "2.5*4.2"
+   },
+   "expected": "10.5",
+   "expected_status": "solved"
+  },
+  {
+   "id": "ar06",
+   "category": "arithmetic",
+   "grade": "7",
+   "problem": "Add 1/3 and 1/6.",
+   "gold_spec": {
+    "kind": "arithmetic",
+    "expression": "1/3 + 1/6"
+   },
+   "expected": "1/2",
+   "expected_status": "solved"
+  },
+  {
+   "id": "ar07",
+   "category": "arithmetic",
+   "grade": "8",
+   "problem": "Evaluate 7^2 - 3^3.",
+   "gold_spec": {
+    "kind": "arithmetic",
+    "expression": "7^2 - 3^3"
+   },
+   "expected": "22",
+   "expected_status": "solved"
+  },
+  {
+   "id": "ar08",
+   "category": "arithmetic",
+   "grade": "9",
+   "problem": "What is the square root of 144 plus the square root of 81?",
+   "gold_spec": {
+    "kind": "arithmetic",
+    "expression": "sqrt(144) + sqrt(81)"
+   },
+   "expected": "21",
+   "expected_status": "solved"
+  },
+  {
+   "id": "eq01",
+   "category": "equation",
+   "grade": "8",
+   "problem": "Solve 2x + 5 = 17.",
+   "gold_spec": {
+    "kind": "equation",
+    "expression": "2x + 5 = 17",
+    "variable": "x"
+   },
+   "expected": "x = 6",
+   "expected_status": "solved"
+  },
+  {
+   "id": "eq02",
+   "category": "equation",
+   "grade": "9",
+   "problem": "Solve 3(x - 4) = 2x + 1.",
+   "gold_spec": {
+    "kind": "equation",
+    "expression": "3(x - 4) = 2x + 1",
+    "variable": "x"
+   },
+   "expected": "x = 13",
+   "expected_status": "solved"
+  },
+  {
+   "id": "eq03",
+   "category": "equation",
+   "grade": "8",
+   "problem": "Solve x/4 + 3 = 7.",
+   "gold_spec": {
+    "kind": "equation",
+    "expression": "x/4 + 3 = 7",
+    "variable": "x"
+   },
+   "expected": "x = 16",
+   "expected_status": "solved"
+  },
+  {
+   "id": "eq04",
+   "category": "equation",
+   "grade": "10",
+   "problem": "Solve x^2 - 5x + 6 = 0.",
+   "gold_spec": {
+    "kind": "equation",
+    "expression": "x^2 - 5x + 6 = 0",
+    "variable": "x"
+   },
+   "expected": "x = 2, x = 3",
+   "expected_status": "solved"
+  },
+  {
+   "id": "eq05",
+   "category": "equation",
+   "grade": "10",
+   "problem": "Solve 2x^2 = 50.",
+   "gold_spec": {
+    "kind": "equation",
+    "expression": "2x^2 = 50",
+    "variable": "x"
+   },
+   "expected": "x = 5",
+   "expected_status": "solved"
+  },
+  {
+   "id": "eq06",
+   "category": "equation",
+   "grade": "10",
+   "problem": "Solve x^2 + 4x + 4 = 0.",
+   "gold_spec": {
+    "kind": "equation",
+    "expression": "x^2 + 4x + 4 = 0",
+    "variable": "x"
+   },
+   "expected": "x = -2",
+   "expected_status": "solved"
+  },
+  {
+   "id": "eq07",
+   "category": "equation",
+   "grade": "9",
+   "problem": "Solve the simultaneous equations x + y = 10 and x - y = 2.",
+   "gold_spec": {
+    "kind": "equation",
+    "expression": "x + y = 10; x - y = 2"
+   },
+   "expected": "x = 6, y = 4",
+   "expected_status": "solved"
+  },
+  {
+   "id": "eq08",
+   "category": "equation",
+   "grade": "10",
+   "problem": "Solve 2x + 3y = 12 and x - y = 1 simultaneously.",
+   "gold_spec": {
+    "kind": "equation",
+    "expression": "2x + 3y = 12; x - y = 1"
+   },
+   "expected": "x = 3, y = 2",
+   "expected_status": "solved"
+  },
+  {
+   "id": "al01",
+   "category": "algebra",
+   "grade": "9",
+   "problem": "Factorise x^2 - 9.",
+   "gold_spec": {
+    "kind": "factor",
+    "expression": "x^2 - 9"
+   },
+   "expected": "(x - 3)(x + 3)",
+   "expected_status": "solved"
+  },
+  {
+   "id": "al02",
+   "category": "algebra",
+   "grade": "9",
+   "problem": "Factorise x^2 + 5x + 6.",
+   "gold_spec": {
+    "kind": "factor",
+    "expression": "x^2 + 5x + 6"
+   },
+   "expected": "(x + 2)(x + 3)",
+   "expected_status": "solved"
+  },
+  {
+   "id": "al03",
+   "category": "algebra",
+   "grade": "9",
+   "problem": "Expand (x + 2)(x - 3).",
+   "gold_spec": {
+    "kind": "expand",
+    "expression": "(x + 2)(x - 3)"
+   },
+   "expected": "x^2 - x - 6",
+   "expected_status": "solved"
+  },
+  {
+   "id": "al04",
+   "category": "algebra",
+   "grade": "10",
+   "problem": "Expand (2x - 1)^2.",
+   "gold_spec": {
+    "kind": "expand",
+    "expression": "(2x - 1)^2"
+   },
+   "expected": "4x^2 - 4x + 1",
+   "expected_status": "solved"
+  },
+  {
+   "id": "al05",
+   "category": "algebra",
+   "grade": "10",
+   "problem": "Simplify (x^2 - 1)/(x - 1).",
+   "gold_spec": {
+    "kind": "simplify",
+    "expression": "(x^2 - 1)/(x - 1)"
+   },
+   "expected": "x + 1",
+   "expected_status": "solved"
+  },
+  {
+   "id": "al06",
+   "category": "algebra",
+   "grade": "8",
+   "problem": "Simplify 2x + 3x - x.",
+   "gold_spec": {
+    "kind": "simplify",
+    "expression": "2x + 3x - x"
+   },
+   "expected": "4x",
+   "expected_status": "solved"
+  },
+  {
+   "id": "ca01",
+   "category": "calculus",
+   "grade": "12",
+   "problem": "Differentiate 3x^2 + 2x with respect to x.",
+   "gold_spec": {
+    "kind": "derivative",
+    "expression": "3x^2 + 2x",
+    "variable": "x"
+   },
+   "expected": "6x + 2",
+   "expected_status": "solved"
+  },
+  {
+   "id": "ca02",
+   "category": "calculus",
+   "grade": "12",
+   "problem": "Find the derivative of x^3.",
+   "gold_spec": {
+    "kind": "derivative",
+    "expression": "x^3",
+    "variable": "x"
+   },
+   "expected": "3x^2",
+   "expected_status": "solved"
+  },
+  {
+   "id": "ca03",
+   "category": "calculus",
+   "grade": "12",
+   "problem": "Differentiate sin(x).",
+   "gold_spec": {
+    "kind": "derivative",
+    "expression": "sin(x)",
+    "variable": "x"
+   },
+   "expected": "cos(x)",
+   "expected_status": "solved"
+  },
+  {
+   "id": "ca04",
+   "category": "calculus",
+   "grade": "12",
+   "problem": "Integrate 2x with respect to x.",
+   "gold_spec": {
+    "kind": "integral",
+    "expression": "2x",
+    "variable": "x"
+   },
+   "expected": "x^2 + C",
+   "expected_status": "solved"
+  },
+  {
+   "id": "ca05",
+   "category": "calculus",
+   "grade": "12",
+   "problem": "Evaluate the integral of x^2 from 0 to 3.",
+   "gold_spec": {
+    "kind": "integral",
+    "expression": "x^2",
+    "variable": "x",
+    "lower": "0",
+    "upper": "3"
+   },
+   "expected": "9",
+   "expected_status": "solved"
+  },
+  {
+   "id": "ca06",
+   "category": "calculus",
+   "grade": "12",
+   "problem": "Find the definite integral of 3 dx from 1 to 4.",
+   "gold_spec": {
+    "kind": "integral",
+    "expression": "3",
+    "variable": "x",
+    "lower": "1",
+    "upper": "4"
+   },
+   "expected": "9",
+   "expected_status": "solved"
+  },
+  {
+   "id": "un01",
+   "category": "units",
+   "grade": "9",
+   "problem": "Convert 72 km/h to m/s.",
+   "gold_spec": {
+    "kind": "convert",
+    "value": "72",
+    "from_unit": "km/h",
+    "to_unit": "m/s"
+   },
+   "expected": "20 m/s",
+   "expected_status": "solved"
+  },
+  {
+   "id": "un02",
+   "category": "units",
+   "grade": "7",
+   "problem": "How many grams is 2.5 kg?",
+   "gold_spec": {
+    "kind": "convert",
+    "value": "2.5",
+    "from_unit": "kg",
+    "to_unit": "g"
+   },
+   "expected": "2500 g",
+   "expected_status": "solved"
+  },
+  {
+   "id": "un03",
+   "category": "units",
+   "grade": "7",
+   "problem": "Convert 500 mL to litres.",
+   "gold_spec": {
+    "kind": "convert",
+    "value": "500",
+    "from_unit": "mL",
+    "to_unit": "L"
+   },
+   "expected": "0.5 L",
+   "expected_status": "solved"
+  },
+  {
+   "id": "un04",
+   "category": "units",
+   "grade": "10",
+   "problem": "Convert 100 °C to kelvin.",
+   "gold_spec": {
+    "kind": "convert",
+    "value": "100",
+    "from_unit": "°C",
+    "to_unit": "K"
+   },
+   "expected": "373.15 K",
+   "expected_status": "solved"
+  },
+  {
+   "id": "un05",
+   "category": "units",
+   "grade": "7",
+   "problem": "How many minutes are in 3 hours?",
+   "gold_spec": {
+    "kind": "convert",
+    "value": "3",
+    "from_unit": "h",
+    "to_unit": "min"
+   },
+   "expected": "180 min",
+   "expected_status": "solved"
+  },
+  {
+   "id": "un06",
+   "category": "units",
+   "grade": "11",
+   "problem": "Convert a density of 2 g/cm^3 to kg/m^3.",
+   "gold_spec": {
+    "kind": "convert",
+    "value": "2",
+    "from_unit": "g/cm^3",
+    "to_unit": "kg/m^3"
+   },
+   "expected": "2000 kg/m^3",
+   "expected_status": "solved"
+  },
+  {
+   "id": "ph01",
+   "category": "physics",
+   "grade": "9",
+   "problem": "A car travels 120 m in 8 s. What is its average speed in m/s?",
+   "gold_spec": {
+    "kind": "formula",
+    "formula_id": "speed",
+    "known": {
+     "d": "120 m",
+     "t": "8 s"
+    },
+    "unknown": "v",
+    "answer_unit": "m/s"
+   },
+   "expected": "15 m/s",
+   "expected_status": "solved"
+  },
+  {
+   "id": "ph02",
+   "category": "physics",
+   "grade": "10",
+   "problem": "A 5 kg trolley accelerates at 2 m/s^2. What force acts on it?",
+   "gold_spec": {
+    "kind": "formula",
+    "formula_id": "newton2",
+    "known": {
+     "m": "5 kg",
+     "a": "2 m/s^2"
+    },
+    "unknown": "F",
+    "answer_unit": "N"
+   },
+   "expected": "10 N",
+   "expected_status": "solved"
+  },
+  {
+   "id": "ph03",
+   "category": "physics",
+   "grade": "10",
+   "problem": "A block has a mass of 600 g and a volume of 200 cm^3. Find its density in g/cm^3.",
+   "gold_spec": {
+    "kind": "formula",
+    "formula_id": "density",
+    "known": {
+     "m": "600 g",
+     "V": "200 cm^3"
+    },
+    "unknown": "rho",
+    "answer_unit": "g/cm^3"
+   },
+   "expected": "3 g/cm^3",
+   "expected_status": "solved"
+  },
+  {
+   "id": "ph04",
+   "category": "physics",
+   "grade": "11",
+   "problem": "A 2 kg ball moves at 3 m/s. What is its kinetic energy?",
+   "gold_spec": {
+    "kind": "formula",
+    "formula_id": "kinetic_energy",
+    "known": {
+     "m": "2 kg",
+     "v": "3 m/s"
+    },
+    "unknown": "Ek",
+    "answer_unit": "J"
+   },
+   "expected": "9 J",
+   "expected_status": "solved"
+  },
+  {
+   "id": "ph05",
+   "category": "physics",
+   "grade": "11",
+   "problem": "A 2 kg box is lifted 5 m. Using g = 9.8 N/kg, find its gain in potential energy.",
+   "gold_spec": {
+    "kind": "formula",
+    "formula_id": "potential_energy",
+    "known": {
+     "m": "2 kg",
+     "g": "9.8 N/kg",
+     "h": "5 m"
+    },
+    "unknown": "Ep",
+    "answer_unit": "J"
+   },
+   "expected": "98 J",
+   "expected_status": "solved"
+  },
+  {
+   "id": "ph06",
+   "category": "physics",
+   "grade": "10",
+   "problem": "A 12 V battery is connected to a 4 ohm resistor. What current flows?",
+   "gold_spec": {
+    "kind": "formula",
+    "formula_id": "ohm",
+    "known": {
+     "V": "12 V",
+     "R": "4 ohm"
+    },
+    "unknown": "I",
+    "answer_unit": "A"
+   },
+   "expected": "3 A",
+   "expected_status": "solved"
+  },
+  {
+   "id": "ph07",
+   "category": "physics",
+   "grade": "10",
+   "problem": "A heater runs on 240 V and draws 2 A. What is its power?",
+   "gold_spec": {
+    "kind": "formula",
+    "formula_id": "electric_power",
+    "known": {
+     "V": "240 V",
+     "I": "2 A"
+    },
+    "unknown": "P",
+    "answer_unit": "W"
+   },
+   "expected": "480 W",
+   "expected_status": "solved"
+  },
+  {
+   "id": "ph08",
+   "category": "physics",
+   "grade": "11",
+   "problem": "A wave has a frequency of 50 Hz and a wavelength of 2 m. What is its speed?",
+   "gold_spec": {
+    "kind": "formula",
+    "formula_id": "wave_speed",
+    "known": {
+     "f": "50 Hz",
+     "lam": "2 m"
+    },
+    "unknown": "v",
+    "answer_unit": "m/s"
+   },
+   "expected": "100 m/s",
+   "expected_status": "solved"
+  },
+  {
+   "id": "ph09",
+   "category": "physics",
+   "grade": "11",
+   "problem": "A car speeds up from 0 to 20 m/s in 5 s. What is its acceleration?",
+   "gold_spec": {
+    "kind": "formula",
+    "formula_id": "acceleration",
+    "known": {
+     "u": "0 m/s",
+     "v": "20 m/s",
+     "t": "5 s"
+    },
+    "unknown": "a",
+    "answer_unit": "m/s^2"
+   },
+   "expected": "4 m/s^2",
+   "expected_status": "solved"
+  },
+  {
+   "id": "ph10",
+   "category": "physics",
+   "grade": "10",
+   "problem": "A force of 500 N acts on an area of 2 m^2. What is the pressure?",
+   "gold_spec": {
+    "kind": "formula",
+    "formula_id": "pressure",
+    "known": {
+     "F": "500 N",
+     "A": "2 m^2"
+    },
+    "unknown": "P",
+    "answer_unit": "Pa"
+   },
+   "expected": "250 Pa",
+   "expected_status": "solved"
+  },
+  {
+   "id": "ch01",
+   "category": "chemistry",
+   "grade": "11",
+   "problem": "How many moles are in 36 g of water (molar mass 18 g/mol)?",
+   "gold_spec": {
+    "kind": "formula",
+    "formula_id": "moles",
+    "known": {
+     "m": "36 g",
+     "M": "18 g/mol"
+    },
+    "unknown": "n",
+    "answer_unit": "mol"
+   },
+   "expected": "2 mol",
+   "expected_status": "solved"
+  },
+  {
+   "id": "ch02",
+   "category": "chemistry",
+   "grade": "11",
+   "problem": "0.5 mol of salt is dissolved to make 250 mL of solution. What is the concentration in mol/L?",
+   "gold_spec": {
+    "kind": "formula",
+    "formula_id": "concentration",
+    "known": {
+     "n": "0.5 mol",
+     "V": "250 mL"
+    },
+    "unknown": "c",
+    "answer_unit": "mol/L"
+   },
+   "expected": "2 mol/L",
+   "expected_status": "solved"
+  },
+  {
+   "id": "ch03",
+   "category": "chemistry",
+   "grade": "12",
+   "problem": "A reaction gave 8 g of product; the theoretical yield was 10 g. What is the percentage yield?",
+   "gold_spec": {
+    "kind": "formula",
+    "formula_id": "percent_yield",
+    "known": {
+     "actual": "8 g",
+     "theoretical": "10 g"
+    },
+    "unknown": "pct"
+   },
+   "expected": "80",
+   "expected_status": "solved"
+  },
+  {
+   "id": "ma01",
+   "category": "measurement",
+   "grade": "8",
+   "problem": "Find the area of a circle with radius 5 cm.",
+   "gold_spec": {
+    "kind": "formula",
+    "formula_id": "circle_area",
+    "known": {
+     "r": "5 cm"
+    },
+    "unknown": "A",
+    "answer_unit": "cm^2"
+   },
+   "expected": "78.54 cm^2",
+   "expected_status": "solved"
+  },
+  {
+   "id": "ma02",
+   "category": "measurement",
+   "grade": "9",
+   "problem": "A right-angled triangle has shorter sides 6 m and 8 m. How long is the hypotenuse?",
+   "gold_spec": {
+    "kind": "formula",
+    "formula_id": "pythagoras",
+    "known": {
+     "a": "6 m",
+     "b": "8 m"
+    },
+    "unknown": "c",
+    "answer_unit": "m"
+   },
+   "expected": "10 m",
+   "expected_status": "solved"
+  },
+  {
+   "id": "ma03",
+   "category": "measurement",
+   "grade": "9",
+   "problem": "Find the volume of a cylinder with radius 2 m and height 5 m.",
+   "gold_spec": {
+    "kind": "formula",
+    "formula_id": "cylinder_volume",
+    "known": {
+     "r": "2 m",
+     "h": "5 m"
+    },
+    "unknown": "V",
+    "answer_unit": "m^3"
+   },
+   "expected": "62.83 m^3",
+   "expected_status": "solved"
+  },
+  {
+   "id": "eq09",
+   "category": "equation",
+   "grade": "10",
+   "problem": "Solve x^2 + 1 = 0 for real x.",
+   "gold_spec": {
+    "kind": "equation",
+    "expression": "x^2 + 1 = 0",
+    "variable": "x"
+   },
+   "expected": "no real solution",
+   "expected_status": "solved"
+  },
+  {
+   "id": "fx01",
+   "category": "failure",
+   "grade": "8",
+   "problem": "Find the area of the triangle shown in the diagram below.",
+   "gold_spec": null,
+   "expected": null,
+   "expected_status": "needs_description"
+  },
+  {
+   "id": "fx02",
+   "category": "failure",
+   "grade": "11",
+   "problem": "Prove that the square root of 2 is irrational.",
+   "gold_spec": {
+    "kind": "unsupported",
+    "reason": "a proof, not a calculation"
+   },
+   "expected": null,
+   "expected_status": "unsupported"
+  },
+  {
+   "id": "fx03",
+   "category": "failure",
+   "grade": "9",
+   "problem": "A car travels for 2 hours. How fast is it going?",
+   "gold_spec": {
+    "kind": "ambiguous",
+    "reason": "the distance is not given"
+   },
+   "expected": null,
+   "expected_status": "ambiguous"
+  },
+  {
+   "id": "fx04",
+   "category": "failure",
+   "grade": "7",
+   "problem": "What is 5 divided by 0?",
+   "gold_spec": {
+    "kind": "arithmetic",
+    "expression": "5/0"
+   },
+   "expected": null,
+   "expected_status": "unsupported"
+  },
+  {
+   "id": "fx05",
+   "category": "failure",
+   "grade": "9",
+   "problem": "Solve x + y = 7.",
+   "gold_spec": {
+    "kind": "equation",
+    "expression": "x + y = 7"
+   },
+   "expected": null,
+   "expected_status": "unsupported"
+  },
+  {
+   "id": "fx06",
+   "category": "failure",
+   "grade": "12",
+   "problem": "Calculate the escape velocity of Earth.",
+   "gold_spec": {
+    "kind": "unsupported",
+    "reason": "needs a formula that is not in NEXA's verified list"
+   },
+   "expected": null,
+   "expected_status": "unsupported"
+  },
+  {
+   "id": "fx07",
+   "category": "failure",
+   "grade": "10",
+   "problem": "Which is a better investment, gold or land?",
+   "gold_spec": {
+    "kind": "unsupported",
+    "reason": "an opinion, not mathematics"
+   },
+   "expected": null,
+   "expected_status": "unsupported"
+  },
+  {
+   "id": "fx08",
+   "category": "failure",
+   "grade": "10",
+   "problem": "A ball is dropped. How long until it hits the ground?",
+   "gold_spec": {
+    "kind": "ambiguous",
+    "reason": "the height is not given"
+   },
+   "expected": null,
+   "expected_status": "ambiguous"
+  }
+ ]
+}
