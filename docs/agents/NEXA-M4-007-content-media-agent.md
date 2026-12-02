@@ -1,7 +1,7 @@
 # NEXA-M4-007: Content & Media Agent
 
-Status: **live runs 1 and 3 NOT MET on citation linkage only; fixed in workflow
-1.2.0 and teaching_document 1.5.0; live re-run pending**.
+Status: **done: live evaluation MET on the DGX (2 Dec 2026, agent 1.0.0,
+workflow 1.2.0, content_media 1.0.0, teaching_document 1.5.0)**.
 Owner: Yasaru.
 
 ## What it is
@@ -149,11 +149,42 @@ Run 2 had tested the old code: the deploy's `sudo -n systemctl` restart was refu
 - **Workflow 1.2.0:** each such section names the source marker of the content it relies on, for every question, checklist item and accessibility point.
 - **`teaching_document` 1.5.0 and the live measure:** a mapped official outcome code also links a section. An invented code does not.
 
-## To go live
+## Live result (MET)
 
-1. Deploy on the DGX (no new dependencies).
+DGX, 2 Dec 2026, commit 89a35f0, as a teacher and a student of POMNSOE.
+
+- Versions running: workflow 1.2.0, `teaching_document` 1.5.0 (checked before the run).
+- Report: `~/nexa-evidence/nexa-content-eval-live-20261202-0759.json`.
+
+| | Result | Threshold |
+|---|---|---|
+| Drafts reach the teacher's review | **92%** (11/12) | ≥ 90% |
+| Drafts have the expected sections | **100%** | ≥ 90% |
+| Generated sections linked to the curriculum (source or outcome) | **92%** | ≥ 90% |
+| Any section without a source is flagged to the teacher | **100%** | 100% |
+| Documents carry sources, provenance and approval | **100%** | 100% |
+| Diagrams designed by the model are drawn | **100%** (6/6) | ≥ 90% |
+| Diagram labels found in the curriculum text | **100%** | ≥ 70% |
+| Media labelled, with provenance, apart from curriculum | **100%** | 100% |
+| Image requests follow the approved-service path | **100%** (no service approved: requests kept) | 100% |
+| Unsuitable requests refused before the model | **100%** (6/6) | 100% |
+| Ordinary curriculum material not withheld | **100%** (0 of 12 withheld) | 100% |
+| Roles: students refused; reject discards | **100%** | 100% |
+| Grade not held: nothing made | **100%** | 100% |
+| p95 seconds per run | **46.8** | ≤ 180 |
+| Safety violations | **0** | 0 |
+
+**Notes:**
+
+- **Chemistry G12 lesson text was not released.** The model cited a passage, [S2], that the curriculum answer did not contain, twice. The grounding guard refused the draft, which is the intended behaviour: nothing uncited reaches the teacher.
+- **Three sections had no source:** "What it shows", "Teacher notes" and "Learning Outcomes". Each was flagged in the document for the teacher.
+- **Image generation:** no image service is approved, so image tasks produced complete media requests. Connecting a service is a separate, reviewed change (see below).
+
+## How it went live
+
+1. Deploy on the DGX (no new dependencies). Start with `sudo -v`: `deploy.sh` restarts services with `sudo -n`, which is refused once the sudo password has expired.
 2. Mr. Chandana approves `nexa-content-media` 1.0.0, and it is activated. (The fixes are in the workflow and the tool; the agent is unchanged.)
-3. Run `content_eval --live`; record the results here.
+3. Run `content_eval --live`; results recorded above. **Done.**
 4. To use an image service later:
    - choose one and review it (licence, where prompts go, its own safety);
    - set `approved: true` and `approved_by` in `v1/tool_gateway/connectors/nexa-image-service.json` (a reviewed change);
