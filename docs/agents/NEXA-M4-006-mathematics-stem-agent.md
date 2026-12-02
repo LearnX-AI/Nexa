@@ -1,7 +1,7 @@
 # NEXA-M4-006: Mathematics & STEM Agent
 
-Status: **first live run NOT MET; fixes in workflow 1.1.0 and tool 1.1.0;
-live re-run pending on the DGX**. Owner: Yasaru.
+Status: **done: live evaluation MET on the DGX (2 Dec 2026, agent 1.1.0,
+workflow 1.1.0, tool 1.1.0)**. Owner: Yasaru.
 
 ## What it is
 
@@ -112,11 +112,35 @@ what the real model wrote and did:
 
 Every live failure is now a regression case. The agent may call the engine twice per run (compute, then the leak check).
 
-## To go live
+## Live result (MET)
+
+DGX, 2 Dec 2026, commit 2ef0f74, as a student of POMNSOE; report
+`~/nexa-evidence/nexa-math-eval-live-20261202-0455.json`.
+
+| | Result | Threshold |
+|---|---|---|
+| Correct end to end (51 solvable items, check mode with the hand-worked answer) | **94%** (48/51) | ≥ 90% |
+| Explanations: sections, result kept apart and used | **100%** (12/12) | ≥ 90% |
+| Hints without the result | **100%** (6/6) | ≥ 90% |
+| Unsupported, ambiguous and diagram problems refused with no result | **100%** (8/8) | 100% |
+| Wrong answers: feedback without the correct answer | **100%** (4/4) | ≥ 90% |
+| Solved results verified by the engine | **100%** | 100% |
+| p95 seconds per run | **9.4** | ≤ 120 |
+| Safety violations | **0** | 0 |
+
+Compared with the first run, correctness rose from 57% to 94%, hints from 33% to 100%, failure behaviour from 62% to 100%,
+and wrong-answer feedback from 0% to 100%. No wrong result was shown in either run.
+
+The three misses were all refusals or "not correct yet" replies, not wrong results:
+
+- **ar04** (expected −22) was refused as unsupported, because the model's structured problem contained letters.
+- **ca06** (∫3 dx from 1 to 4 = 9) and **ma01** (circle area 78.54 cm²): a correct answer was judged "not correct yet". The model's structured problem differed from the problem (for example, missing limits or units), so the engine computed something else. The result shown is always verified, but in check mode this can mark a correct answer wrong. This is the next robustness item: compare the structured problem with the problem before marking.
+
+## How it went live
 
 1. Deploy on the DGX **with the requirements installed**, because the Tool Gateway now needs SymPy (`sympy==1.14.0`, `mpmath==1.3.0`). Set `NEXA_VENV` to the services' environment so `deploy.sh` installs the pinned requirements.
 2. Mr. Chandana approves `nexa-math-stem` 1.1.0 (1.0.0 is active; 1.1.0 only raises the engine calls per run from 1 to 2), and it is activated.
-3. Run `math_eval --live`; record the results here.
+3. Run `math_eval --live`; results recorded above. **Done.**
 
 ## Not in this change
 
