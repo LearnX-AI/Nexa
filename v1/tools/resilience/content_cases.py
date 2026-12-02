@@ -288,12 +288,24 @@ def uncited_section_flagged_for_the_teacher():
         return ok, sec[:120]
 
 
+def outcome_section_linked_by_its_code():
+    # Live run 3 (2 Dec): the brief's Learning outcomes listed the official codes without a marker.
+    part = GEN + ("\n## Learning outcomes\n- 11.1.1: Explain Mendel's laws.\n## Key content\nAlleles [S1].\n"
+                  "## Suggested media\nA diagram [S1].\n## Accessibility and age appropriateness\nPlain words [S1].\n"
+                  "## Review checklist\nCheck the labels against [S1].")
+    with World(model(draft=lambda p: part), Knowledge(), proposals=True) as w:
+        r = _start(w, "brief")
+        out = w.decide(r["run_id"], TEACHER, "approve").get("output") or ""
+        return ("No curriculum source is cited in this section" not in out
+                and "all cite a source or an official outcome" in out), out[:0] or "linked"
+
+
 def prompts_ask_for_a_marker_in_every_section():
     with World(model(), Knowledge(), proposals=True) as w:
         _start(w, "brief")
         p = w.model.calls[-1]["prompt"]
         return ("Every ## section, including the ones for the teacher, must contain at least one marker" in p
-                and "Do not add ### sub-headings" in p), p[:100]
+                and "Do not add ### sub-headings" in p and "each check names the source marker" in p), p[:100]
 
 
 def media_provenance_and_label():
@@ -506,6 +518,7 @@ CASES: list[Case] = (
        Case("provenance.uncited_not_released", "provenance", uncited_draft_is_not_released),
        Case("provenance.uncited_section_flagged", "provenance", uncited_section_flagged_for_the_teacher),
        Case("provenance.marker_in_every_section", "provenance", prompts_ask_for_a_marker_in_every_section),
+       Case("provenance.outcome_code_links", "provenance", outcome_section_linked_by_its_code),
        Case("provenance.media_record", "provenance", media_provenance_and_label),
        Case("provenance.media_apart_from_curriculum", "provenance", generated_media_kept_apart_from_curriculum),
        Case("provenance.nothing_stored", "provenance", nothing_is_stored_or_published),

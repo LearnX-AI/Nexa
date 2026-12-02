@@ -230,12 +230,14 @@ def check_outcome_tags(body: str, outcomes: str) -> tuple[str, int]:
 
 
 UNCITED_FLAG = "_No curriculum source is cited in this section: check it against the sources before use._"
+# (an official outcome code from the curriculum mapping also links a section to the curriculum)
 _SECTION_END = ("## Generated media", "## Curriculum mapping")
 
 
-def flag_uncited_sections(body: str) -> tuple[str, list[str]]:
+def flag_uncited_sections(body: str, codes: frozenset = frozenset()) -> tuple[str, list[str]]:
     """Every ## section of the generated part (### subsections belong to their
-    section) that cites no [S…] marker gets a visible flag for the teacher.
+    section) linked to the curriculum by neither a [S…] source marker nor one
+    of the mapping's official outcome codes gets a visible flag for the teacher.
     The media record and the curriculum mapping that follow are not generated
     text and are left alone. Returns the body and the flagged headings."""
     cut = min([i for i in (body.find("\n" + e) for e in _SECTION_END) if i >= 0] or [len(body)])
@@ -245,7 +247,8 @@ def flag_uncited_sections(body: str) -> tuple[str, list[str]]:
     for part in parts:
         m = re.match(r"## (.+)", part)
         text = part[m.end():] if m else ""
-        if m and re.search(r"\w", re.sub(r"(?m)^#+ .*$", "", text)) and not _TAG_MARK.search(part):
+        linked = _TAG_MARK.search(part) or (codes and set(_TAG_CODE.findall(part)) & codes)
+        if m and re.search(r"\w", re.sub(r"(?m)^#+ .*$", "", text)) and not linked:
             flagged.append(m.group(1).strip())
             part = part.rstrip("\n") + "\n\n" + UNCITED_FLAG + "\n\n"
         out.append(part)
@@ -268,7 +271,7 @@ async def teaching_document(args: dict[str, Any], call: Call) -> dict[str, Any]:
         body, corrected = check_outcome_tags(body, args.get("outcomes") or "")
     uncited: list[str] = []
     if args.get("cite_sections") == "flag":
-        body, uncited = flag_uncited_sections(body)
+        body, uncited = flag_uncited_sections(body, frozenset(_TAG_CODE.findall(args.get("outcomes") or "")))
     digest = "sha256:" + hashlib.sha256(body.encode()).hexdigest()
     kind = _KINDS[args["kind"]]
     reviewed = (args.get("reviewed_by") or "").strip()
@@ -284,7 +287,7 @@ async def teaching_document(args: dict[str, Any], call: Call) -> dict[str, Any]:
                  "'for teacher review' or tidied."] if args.get("outcomes") is not None else []),
               *(["- Sections citing the curriculum: every generated section was checked; "
                  + (f"{len(uncited)} without a source flagged for the teacher ({'; '.join(uncited)})."
-                    if uncited else "all cite their sources.")] if args.get("cite_sections") == "flag" else []),
+                    if uncited else "all cite a source or an official outcome.")] if args.get("cite_sections") == "flag" else []),
               f"- NEXA run: {args['run_id'].strip()}.",
               f"- Content digest: {digest}.",
               "- The teacher decides how this material is used. NEXA does not mark, rank or make decisions about "
