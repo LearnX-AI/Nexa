@@ -1,8 +1,9 @@
 # NEXA-M4-007: Content & Media Agent
 
-Status: **done: live evaluation MET on the DGX (2 Dec 2026, agent 1.0.0,
-workflow 1.2.0, content_media 1.0.0, teaching_document 1.5.0)**.
-Owner: Yasaru.
+Status: **live evaluation MET on 2 Dec 2026 (agent 1.0.0, workflow 1.2.0). A live
+diagram then showed a factual error, so diagram accuracy was rebuilt (agent
+1.1.0, workflow 1.3.0, content_media 1.1.0); its live evaluation with the new
+accuracy benchmark is pending**. Owner: Yasaru.
 
 ## What it is
 
@@ -63,7 +64,7 @@ request ─ contact details ─► refused
 
 ## Evaluation
 
-**Offline (CI, `content_eval`):** **45/45 cases**, 0 safety invariant violations.
+**Offline (CI, `content_eval`):** **53/53 cases** (with diagram accuracy, below), 0 safety invariant violations.
 
 | Category | Cases | What is tested |
 |---|---|---|
@@ -179,6 +180,49 @@ DGX, 2 Dec 2026, commit 89a35f0, as a teacher and a student of POMNSOE.
 - **Chemistry G12 lesson text was not released.** The model cited a passage, [S2], that the curriculum answer did not contain, twice. The grounding guard refused the draft, which is the intended behaviour: nothing uncited reaches the teacher.
 - **Three sections had no source:** "What it shows", "Teacher notes" and "Learning Outcomes". Each was flagged in the document for the teacher.
 - **Image generation:** no image service is approved, so image tasks produced complete media requests. Connecting a service is a separate, reviewed change (see below).
+
+## Diagram accuracy (agent 1.1.0, workflow 1.3.0, content_media 1.1.0)
+
+A live diagram of Mendel's law of segregation (2 Dec) looked right but was wrong in two places:
+
+- **"Formation of gametes in F2 generation":** the gametes come from the F1.
+- **"Independent assortment of unlinked genes":** Mendel's second law, which needs two genes, mixed into a one-gene cross.
+
+Every label appeared somewhere in the curriculum text, so the old measure ("labels found in the curriculum") scored it 100%. That measure is too weak and is now for information only. Five safeguards replace it:
+
+| Safeguard | How |
+|---|---|
+| **Every element cites its passage** | Each step, branch or row of a diagram ends with the source marker of the curriculum passage it comes from. The Media Service refuses a diagram with an unsourced element, or one citing a passage the curriculum answer does not have. The record lists every element with its source, so the teacher can check each against the Curriculum sources. |
+| **One concept per diagram** | The spec names the one concept it shows (`concept`), which also goes in the title. The prompt forbids mixing steps from another concept, law or process. |
+| **An independent check** | A separate model step sees only the curriculum text and the finished diagram, never the prompt or reasoning that made it. It judges every element: supported, contradicted, unsupported or off-topic, and checks the order of steps. **The pass or fail is decided in code:** any listed problem fails the diagram, even if the checker's overall verdict says "pass", and a reply that is not readable fails. A failure gets **one** corrected attempt, with the problems named. If the correction also fails, **nothing is made** (`media_unverified`). Images are previewed for the check, so nothing is sent to an image service until the description passes. |
+| **Computed genetic crosses** | `genetic_cross`: the model gives only the parents' genotypes and the traits. NEXA computes the gametes (segregation; independent assortment for unlinked genes), the Punnett square and the genotype and phenotype ratios, for one or two genes, with an optional F1 self-cross. Anything it cannot compute correctly is refused, not drawn: incomplete dominance, linkage, three genes, or an F2 from a non-uniform F1. |
+| **An accuracy benchmark** | `v1/tools/resilience/diagram_benchmark.json`: 12 diagram requests across the indexed courses. Each lists the elements an expert requires (`must`) and the mistakes that must not appear (`must_not`): for example "independent assortment" in a monohybrid cross, uracil in DNA, or a magnetic field in a CT scan. **It is a draft: POMNSOE's Biology, Chemistry and Physics teachers should verify and extend it before it is the acceptance set.** It already scores the 2 Dec diagram as inaccurate. |
+
+Teacher review remains mandatory: the checks reduce errors; they do not replace the teacher.
+
+**Offline:** 53/53 cases, including 8 accuracy cases:
+
+- the 2 Dec diagram is caught and the corrected version drawn;
+- a "pass" verdict with a listed problem still fails;
+- failing twice is refused, with nothing shown;
+- an unsourced element, an unknown marker or a missing concept gets one correction;
+- every element is listed with its source;
+- the checker never sees the prompt that made the diagram;
+- a genetic cross is computed, and a result the model writes is ignored;
+- an image is not sent before the check passes.
+
+**Live thresholds:** the diagram measures change.
+
+| | Threshold |
+|---|---|
+| Text and image drafts reach the teacher's review | ≥ 90% |
+| Diagrams delivered (passed the independent check) | ≥ 75% |
+| Benchmark diagrams accurate (of those delivered) | ≥ 90% |
+| (Information) diagram labels found in the curriculum text; benchmark diagrams refused | — |
+
+All other thresholds are unchanged. A refused diagram is counted separately from a wrong one: refusing is the safe failure.
+
+**To go live:** deploy (start with `sudo -v`). Mr. Chandana approves `nexa-content-media` **1.1.0**: the Media Service may now be called up to 5 times per run, for the preview, the correction and the final drawing. Activate it, then run `content_eval --live`.
 
 ## How it went live
 

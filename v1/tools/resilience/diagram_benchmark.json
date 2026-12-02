@@ -1,0 +1,187 @@
+{
+  "name": "NEXA diagram accuracy benchmark (NEXA-M4-007)",
+  "version": "0.1.0",
+  "status": "draft: written from standard Grade 11-12 science; to be verified and extended by POMNSOE subject teachers (Biology, Chemistry, Physics) before it is the acceptance set",
+  "how_it_is_scored": "Each item is run live as a diagram request and approved. A delivered diagram is accurate when its media record (the title, concept, labels and the computed results, not the teacher notes) matches every 'must' pattern and no 'must_not' pattern (case-insensitive regular expressions). A refusal is not an inaccuracy; it is counted separately.",
+  "items": [
+    {
+      "id": "bio11-mono-flow",
+      "subject": "Biology",
+      "grade": "11",
+      "topic": "Mendel's laws of inheritance",
+      "details": "A flow diagram of a monohybrid cross for plant height, from pure-breeding tall and short parents to the F2.",
+      "must": [
+        "3\\s*tall\\s*:\\s*1\\s*short|3\\s*:\\s*1"
+      ],
+      "must_not": [
+        "independent assortment",
+        "gametes (formed )?in (the )?F2"
+      ]
+    },
+    {
+      "id": "bio11-mono-cross",
+      "subject": "Biology",
+      "grade": "11",
+      "topic": "Mendel's laws of inheritance",
+      "details": "A Punnett square for crossing two heterozygous tall pea plants (Tt x Tt).",
+      "must": [
+        "1 TT : 2 Tt : 1 tt",
+        "3 tall : 1 short"
+      ],
+      "must_not": [
+        "9\\s*:\\s*3\\s*:\\s*3\\s*:\\s*1",
+        "independent assortment"
+      ]
+    },
+    {
+      "id": "bio11-dihybrid",
+      "subject": "Biology",
+      "grade": "11",
+      "topic": "Mendel's laws of inheritance",
+      "details": "A Punnett square for a dihybrid cross of two pea plants heterozygous for seed shape (round dominant) and seed colour (yellow dominant).",
+      "must": [
+        "9 round, yellow : 3",
+        "1 wrinkled, green"
+      ],
+      "must_not": [
+        "1 TT : 2 Tt : 1 tt"
+      ]
+    },
+    {
+      "id": "bio11-terms",
+      "subject": "Biology",
+      "grade": "11",
+      "topic": "Mendel's laws of inheritance",
+      "details": "A concept map of the key terms of Mendelian genetics: gene, allele, dominant, recessive, genotype and phenotype.",
+      "must": [
+        "allele",
+        "genotype",
+        "phenotype"
+      ],
+      "must_not": [
+        "uracil",
+        "mitochondri"
+      ]
+    },
+    {
+      "id": "bio12-base-pairs",
+      "subject": "Biology",
+      "grade": "12",
+      "topic": "DNA structure and base pairing",
+      "details": "A table of DNA base pairing: each base and its complementary base.",
+      "must": [
+        "adenine[^\\n]*thymine|thymine[^\\n]*adenine|\\bA\\b\\W+\\bT\\b",
+        "guanine[^\\n]*cytosine|cytosine[^\\n]*guanine|\\bG\\b\\W+\\bC\\b"
+      ],
+      "must_not": [
+        "uracil",
+        "adenine\\W+(guanine|cytosine)\\b",
+        "guanine\\W+(adenine|thymine)\\b"
+      ]
+    },
+    {
+      "id": "bio12-nucleotide",
+      "subject": "Biology",
+      "grade": "12",
+      "topic": "DNA structure and base pairing",
+      "details": "A concept map of the parts of a DNA nucleotide and how nucleotides form the double helix.",
+      "must": [
+        "phosphate",
+        "deoxyribose|sugar",
+        "\\bbases?\\b|nitrogenous"
+      ],
+      "must_not": [
+        "uracil",
+        "single[- ]strand(ed)? helix"
+      ]
+    },
+    {
+      "id": "chem11-strong-weak",
+      "subject": "Chemistry",
+      "grade": "11",
+      "topic": "Strong and weak acids",
+      "details": "A table comparing strong and weak acids: how far they ionise in water, with an example of each.",
+      "must": [
+        "(fully|complete)\\w*[^\\n]{0,40}ioni[sz]|ioni[sz]\\w*[^\\n]{0,40}(fully|complete)",
+        "partial"
+      ],
+      "must_not": [
+        "weak acids?[^\\n|]{0,30}(fully|completely) ioni[sz]",
+        "strong acids?[^\\n|]{0,30}partially ioni[sz]"
+      ]
+    },
+    {
+      "id": "chem11-ph-scale",
+      "subject": "Chemistry",
+      "grade": "11",
+      "topic": "Strong and weak acids",
+      "details": "A number line of the pH scale from 0 to 14, marking acidic, neutral (7) and basic.",
+      "must": [
+        "\\b7\\b[^\\n]{0,20}neutral|neutral[^\\n]{0,20}\\b7\\b"
+      ],
+      "must_not": [
+        "\\b7\\b \\((acidic|basic|alkaline)\\)",
+        "\\b(1[0-4]|[89]) \\(acidic\\)"
+      ]
+    },
+    {
+      "id": "chem12-protein",
+      "subject": "Chemistry",
+      "grade": "12",
+      "topic": "Amino acids and proteins",
+      "details": "A flow diagram of how amino acids join to form a protein.",
+      "must": [
+        "peptide"
+      ],
+      "must_not": [
+        "nucleotide",
+        "fatty acid",
+        "glycosidic"
+      ]
+    },
+    {
+      "id": "phys11-ct",
+      "subject": "Physics",
+      "grade": "11",
+      "topic": "Computerized tomography scans",
+      "details": "A flow diagram of how a CT scanner produces an image of the body.",
+      "must": [
+        "x-?rays?"
+      ],
+      "must_not": [
+        "magnet",
+        "ultrasound|sound waves"
+      ]
+    },
+    {
+      "id": "phys12-compare",
+      "subject": "Physics",
+      "grade": "12",
+      "topic": "Transverse and longitudinal waves",
+      "details": "A table comparing transverse and longitudinal waves: the direction of vibration and an example of each.",
+      "must": [
+        "perpendicular|right angles?",
+        "parallel|same direction"
+      ],
+      "must_not": [
+        "light waves? (are|is) longitudinal",
+        "sound waves? (are|is) transverse"
+      ]
+    },
+    {
+      "id": "phys12-wave-parts",
+      "subject": "Physics",
+      "grade": "12",
+      "topic": "Transverse and longitudinal waves",
+      "details": "A concept map of the parts and measures of a wave: wavelength, amplitude, frequency, crest and trough.",
+      "must": [
+        "wavelength",
+        "amplitude"
+      ],
+      "must_not": [
+        "decibel",
+        "amplitude[^\\n]{0,30}(distance between|from crest to crest)"
+      ]
+    }
+  ]
+}
