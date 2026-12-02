@@ -551,13 +551,21 @@ async def math_engine(args: dict[str, Any], call: Call) -> dict[str, Any]:
 
 # ---------------------------------------------------------------- content and media (NEXA-M4-007)
 
-_MEDIA_TYPE = {"flow": "flow diagram", "cycle": "cycle diagram", "concept_map": "concept map",
+_MEDIA_TYPE = {"genetic_cross": "genetic cross (Punnett square)", "flow": "flow diagram", "cycle": "cycle diagram", "concept_map": "concept map",
                "number_line": "number line", "bar_chart": "bar chart", "table": "table",
                "function_graph": "function graph"}
 
 
+def _cross_lines(s: dict[str, Any]) -> list[str]:
+    from .media.genetics import summary
+    return summary(s["cross"])
+
+
 def _diagram_labels(s: dict[str, Any]) -> list[str]:
     t = s["type"]
+    if t == "genetic_cross":
+        return [f"{x['name'] or 'trait'}: {x['dominant']} (dominant), {x['recessive']} (recessive)"
+                for x in s["cross"]["traits"]]
     if t in ("flow", "cycle"):
         return s["steps"]
     if t == "concept_map":
@@ -585,9 +593,12 @@ async def content_media(args: dict[str, Any], call: Call) -> dict[str, Any]:
         r = media.screen(args.get("text") or "", grade=grade or None, image=args.get("task") == "image")
         return {**r, "text": "suitable for school use" if r["status"] == "ok" else f"refused: {r['reason']}"}
     prov = {"generator": media.SERVICE, "version": media.VERSION, "run_id": run_id, "grade": grade, "topic": topic[:120]}
+    markers = args.get("markers")
+    allowed = set(re.findall(r"\[(S\d+)\]", markers)) if markers is not None else None
     if kind == "diagram":
         try:
-            d = media.render(args.get("spec") or "", label=media.LABEL, provenance={**prov, "service": "nexa-diagram"})
+            d = media.render(args.get("spec") or "", label=media.LABEL, provenance={**prov, "service": "nexa-diagram"},
+                             allowed=allowed)
         except media.DiagramError as exc:
             return {"status": "invalid", "reason": str(exc), "text": f"the diagram could not be drawn: {exc}",
                     "record": "", "asset_block": ""}
@@ -601,10 +612,18 @@ async def content_media(args: dict[str, Any], call: Call) -> dict[str, Any]:
             f"- Type: {_MEDIA_TYPE[s['type']]}, drawn by NEXA's Media Service (nexa-diagram {media.VERSION}) from a "
             "structured spec. No image model was used.",
             f"- Title: {s['title']}",
+            *([f"- Concept: {s['concept']}"] if s.get("concept") else []),
             f"- Labels: {'; '.join(_diagram_labels(s))}",
+            *(["- Each element and the curriculum passage it comes from:",
+               *[f"  {i}. {el} [{'], ['.join(mk)}]" for i, (el, mk) in enumerate(d["sourced"], 1)]]
+              if d.get("sourced") else []),
+            *(["- Computed by NEXA from the parents' genotypes (not written by the AI):",
+               *[f"  - {x}" for x in _cross_lines(s)]] if s["type"] == "genetic_cross" else []),
             *([f"- Caption: {s['caption']}"] if s["caption"] else []),
             f"- Alt text: {s['alt_text']}",
             f"- Label on the asset: \"{media.LABEL}\"",
+            *(["- Independent check: passed. A separate AI step compared every element with the curriculum text, "
+               "and the order of the steps, before you saw it."] if args.get("verified") == "yes" else []),
             f"- Asset digest: {d['digest']}; spec digest: {d['spec_digest']}.",
             "- The labels were written by the AI from the curriculum sources of this document: check every label "
             "against them before use.", ""])
@@ -626,8 +645,12 @@ async def content_media(args: dict[str, Any], call: Call) -> dict[str, Any]:
     if chk["status"] != "ok":
         return {**chk, "text": f"refused: {chk['reason']}", "record": "", "asset_block": ""}
     from .gateway import CONNECTORS
-    r = await images.request(desc, grade=grade, topic=topic, run_id=run_id, trace_id=call.trace_id,
-                             connectors=CONNECTORS)
+    if args.get("preview") == "yes":     # checked before anything is sent to an image service
+        r = {"status": "preview", "prompt": images.prompt_for(desc, grade, topic),
+             "reason": "a preview for the independent check; nothing was sent"}
+    else:
+        r = await images.request(desc, grade=grade, topic=topic, run_id=run_id, trace_id=call.trace_id,
+                                 connectors=CONNECTORS)
     if r["status"] == "refused":
         return {**r, "text": f"refused: {r['reason']}", "record": "", "asset_block": ""}
     c = CONNECTORS.get(images.CONNECTOR)
@@ -636,7 +659,8 @@ async def content_media(args: dict[str, Any], call: Call) -> dict[str, Any]:
               "queued": "accepted by the approved image service; the image will follow",
               "not_configured": "not sent: no approved image service is configured. This is a complete media "
                                 "request for an illustrator or the teacher to fulfil",
-              "unavailable": f"not made: {r.get('reason')}. Kept as a media request"}[r["status"]]
+              "unavailable": f"not made: {r.get('reason')}. Kept as a media request",
+              "preview": "a preview for the independent check; nothing was sent"}[r["status"]]
     record = "\n".join([
         "## Generated media (not curriculum content)", "",
         "- Type: image request, prepared by NEXA's Media Service.",
@@ -644,6 +668,8 @@ async def content_media(args: dict[str, Any], call: Call) -> dict[str, Any]:
         f"- Status: {status}.",
         *([f"- Image: {r['url']}"] if r.get("url") else []),
         *([f"- Service request id: {r['id']}"] if r.get("id") else []),
+        *(["- Independent check: passed. A separate AI step compared the description with the curriculum text "
+           "before you saw it."] if args.get("verified") == "yes" else []),
         f"- What to draw: {r['prompt']}",
         f"- It must not contain: {images.NEGATIVE}.",
         f"- Alt text: {desc['alt_text']}",

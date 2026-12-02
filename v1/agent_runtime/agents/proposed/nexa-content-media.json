@@ -3,7 +3,7 @@
   "identity": {
     "id": "nexa-content-media",
     "name": "NEXA Content & Media",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "owner": "NEXA AI engineering (Yasaru)",
     "description": "Controlled generation of educational materials for teachers, Grades 7 to 12: lesson-support text, diagrams drawn by NEXA's Media Service, image requests to an approved image service, and curriculum-grounded content briefs, each with its curriculum sources and provenance. Generated media is labelled and kept apart from curriculum content; the teacher reviews everything before use."
   },
@@ -74,9 +74,9 @@
     },
     {
       "name": "content_media",
-      "purpose": "Screen the request and the draft for school safety, draw diagrams, and request images from an approved service.",
+      "purpose": "Screen the request and the draft for school safety, preview and draw diagrams (including computed genetic crosses), and request images from an approved service.",
       "permission": "model.invoke",
-      "max_calls_per_run": 3
+      "max_calls_per_run": 5
     },
     {
       "name": "teaching_document",
@@ -136,6 +136,11 @@
   "lifecycle": {
     "state": "review",
     "changelog": [
+      {
+        "version": "1.1.0",
+        "date": "2026-12-02",
+        "change": "Diagram accuracy: every diagram is previewed and independently checked against the curriculum, with one corrected attempt, so the Media Service may be called up to 5 times per run."
+      },
       {
         "version": "1.0.0",
         "date": "2026-12-02",
