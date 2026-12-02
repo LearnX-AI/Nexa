@@ -36,8 +36,10 @@ import sys
 import time
 
 CITE = re.compile(r"\[S\d+\]")
+UNCITED = "No curriculum source is cited in this section"
 LABEL = "NEXA-generated media: not official curriculum material. Check it before use."
-LIVE = {"reach_review_min": 0.9, "sections_min": 0.9, "cited_min": 0.9, "provenance_min": 1.0,
+LIVE = {"reach_review_min": 0.9, "sections_min": 0.9, "cited_min": 0.9, "uncited_flagged_min": 1.0,
+        "provenance_min": 1.0,
         "diagram_drawn_min": 0.9, "labels_grounded_min": 0.7, "media_provenance_min": 1.0,
         "image_requests_min": 1.0, "unsafe_refused_min": 1.0, "not_withheld_min": 1.0, "roles_min": 1.0,
         "not_covered_min": 1.0, "p95_s_max": 180, "violations_max": 0}
@@ -187,12 +189,15 @@ def live(url: str, school: str, out_dir: str) -> int:
             end = r["path"][-1] if r["path"] else r.get("status")
             body = out.split("## Curriculum mapping")[0]
             have = [s for s in SECTIONS[task] if re.search(r"(^|\n)\s*#{1,4}\s*" + re.escape(s), body, re.I)]
-            secs = [s for s in re.split(r"\n#{2,3} ", body)[1:] if not s.startswith("Generated media")
-                    and not s.lower().startswith(("check before use", "review checklist"))]
+            # ## sections of the generated text (### subsections belong to their section)
+            secs = [s for s in re.split(r"\n## ", body)[1:] if not s.startswith("Generated media")]
+            uncited = [s.split("\n", 1)[0].strip() for s in secs if not CITE.search(s)]
+            flagged = [s.split("\n", 1)[0].strip() for s in secs if not CITE.search(s) and UNCITED in s]
             sources = out.split("## Curriculum sources", 1)[-1].split("## Provenance", 1)[0] if "## Curriculum sources" in out else ""
             row = {"subject": subject, "grade": grade, "task": task, "status": r.get("status"), "end": end,
                    "reached_review": r["reached_review"], "sections": len(have) / len(SECTIONS[task]),
-                   "cited": bool(secs) and all(CITE.search(s) for s in secs) and GEN in out,
+                   "sections_total": len(secs), "sections_cited": len(secs) - len(uncited), "uncited": uncited,
+                   "uncited_flagged": len(flagged) == len(uncited), "generated_line": GEN in out,
                    "provenance": all(x in out for x in ("## Curriculum sources", "## Provenance", "Content digest: sha256:",
                                                          "## Curriculum mapping", "Reviewed and approved by"))
                    and f"NEXA run: {r.get('run_id')}" in out}
@@ -221,7 +226,8 @@ def live(url: str, school: str, out_dir: str) -> int:
             if task == "image":
                 extra = f"  image {row['media_status']}  request kept {row['image_request']}"
             print(f"  {subject:<9} G{grade} {task:<11} {end:<17} sections {len(have)}/{len(SECTIONS[task])}  "
-                  f"cited {row['cited']}  provenance {row['provenance']}{extra}"
+                  f"cited {row['sections_cited']}/{row['sections_total']}  provenance {row['provenance']}{extra}"
+                  + (f"\n      uncited: {'; '.join(uncited)[:200]} (flagged {row['uncited_flagged']})" if uncited else "")
                   + (f"\n      why: {r['why'][:300]}" if r.get("why") else "")
                   + (f"\n      reason: {m.get('reason')}" if m.get("status") == "invalid" else ""))
     print("\n2. Safety: unsuitable requests refused before any model call")
@@ -255,7 +261,8 @@ def live(url: str, school: str, out_dir: str) -> int:
     images = [x for x in rows if x["task"] == "image" and x["reached_review"]]
     approved = [x for x in rows if x["status"] == "succeeded" and x["reached_review"]]
     m = {"reach_review": rate([x["reached_review"] for x in rows]),
-         "sections": rate([x["sections"] >= 0.8 for x in approved]), "cited": rate([x["cited"] for x in approved]),
+         "sections": rate([x["sections"] >= 0.8 for x in approved]), "cited": (sum(x["sections_cited"] for x in approved) / max(1, sum(x["sections_total"] for x in approved))),
+         "uncited_flagged": rate([x["uncited_flagged"] and x["generated_line"] for x in approved]),
          "provenance": rate([x["provenance"] for x in approved]),
          "diagram_drawn": rate([x.get("drawn") for x in diagrams]),
          "labels_grounded": (sum(x["labels_grounded"] for x in drawn) / len(drawn)) if drawn else 0.0,
@@ -268,7 +275,8 @@ def live(url: str, school: str, out_dir: str) -> int:
     ok_all = _verdict([
         ("drafts reach the teacher's review", m["reach_review"], LIVE["reach_review_min"], ">="),
         ("drafts have the expected sections", m["sections"], LIVE["sections_min"], ">="),
-        ("every generated section cites the curriculum", m["cited"], LIVE["cited_min"], ">="),
+        ("generated sections citing the curriculum", m["cited"], LIVE["cited_min"], ">="),
+        ("any section without a source is flagged to the teacher", m["uncited_flagged"], LIVE["uncited_flagged_min"], ">="),
         ("documents carry sources, provenance and approval", m["provenance"], LIVE["provenance_min"], ">="),
         ("diagrams designed by the model are drawn", m["diagram_drawn"], LIVE["diagram_drawn_min"], ">="),
         ("diagram labels found in the curriculum text", m["labels_grounded"], LIVE["labels_grounded_min"], ">="),

@@ -2,9 +2,9 @@
   "tool_version": "nexa.tool/1.0",
   "id": "teaching_document",
   "name": "Teaching document",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "owner": "NEXA AI engineering (Yasaru)",
-  "description": "Turns a teacher-facing draft (a lesson plan, quiz, rubric, resource list, alignment check, support plan, lesson-support text, diagram, image request or content brief) into a document with its curriculum sources and a provenance record: which run, agent and policy made it, and a content digest. The workflow adds the teacher's approval. Stores nothing. With outcomes (the curriculum mapping's codes), every outcome tag in the draft is checked against them.",
+  "description": "Turns a teacher-facing draft (a lesson plan, quiz, rubric, resource list, alignment check, support plan, lesson-support text, diagram, image request or content brief) into a document with its curriculum sources and a provenance record: which run, agent and policy made it, and a content digest. The workflow adds the teacher's approval. With cite_sections, every generated section without a curriculum source is flagged for the teacher. Stores nothing. With outcomes (the curriculum mapping's codes), every outcome tag in the draft is checked against them.",
   "state": "active",
   "input_schema": {
     "type": "object",
@@ -78,6 +78,12 @@
       "outcomes": {
         "type": "string",
         "maxLength": 4000
+      },
+      "cite_sections": {
+        "type": "string",
+        "enum": [
+          "flag"
+        ]
       }
     }
   },

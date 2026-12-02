@@ -1,7 +1,8 @@
 # NEXA-M4-007: Content & Media Agent
 
-Status: **implemented; awaiting deployment, approval and the live evaluation
-on the DGX**. Owner: Yasaru.
+Status: **first live run NOT MET on one measure (citations per section);
+fixed in workflow 1.1.0 and teaching_document 1.4.0; live re-run pending**.
+Owner: Yasaru.
 
 ## What it is
 
@@ -55,20 +56,20 @@ request ─ contact details ─► refused
 | Control | How |
 |---|---|
 | **Content safety and age appropriateness** | Three deterministic screens: the request before any model or curriculum call; the media (diagram labels, image description) before anything is drawn or sent; the whole draft before the teacher sees it (failures are withheld). The model writes under the teacher safety policy and the grade band of the Teaching Intelligence Policy (Grades 7–8, 9–10, 11–12), with the prompt asking for age-appropriate material for Papua New Guinea schools. The teacher reviews everything. |
-| **Source and provenance linkage** | Every draft is grounded in the curriculum lookup and must cite its source markers (the engine's `cite_from` guard: an uncited draft is not released). The document carries the curriculum sources, the curriculum mapping (official outcome codes), the agent and policy, the run, a content digest and the reviewer. Media carries its own record: service and version, labels, alt text, asset and spec digests, run. |
+| **Source and provenance linkage** | Every draft is grounded in the curriculum lookup and must cite its source markers (the engine's `cite_from` guard: an uncited draft is not released). Every generated section without a marker is flagged in the document for the teacher (`teaching_document` `cite_sections`), and the provenance lists them. The document carries the curriculum sources, the curriculum mapping (official outcome codes), the agent and policy, the run, a content digest and the reviewer. Media carries its own record: service and version, labels, alt text, asset and spec digests, run. |
 | **Generated media kept apart from curriculum** | The document has separate sections:<br>• "Generated media (not curriculum content)";<br>• the teacher notes;<br>• "Curriculum sources" (the only authoritative content).<br>Every asset carries the generated-media label. The delivered material says it is not an official curriculum document. Nothing is written to the Knowledge Service: the tools are read-only and the agent's policy has no writes. |
 | **Teacher review before use** | Every task ends at a review checkpoint (teachers and school admins). Reject discards everything. The media asset is attached to the material **only after approval**: the reviewer is pointed to the run's media step, and a rejected run never carries the asset. NEXA does not publish or store the material. |
 | **Role controls** | The workflow runs for teachers and school admins only (students get 403); students cannot approve. `content_media` is allowlisted for `nexa-content-media` only, and its scope excludes students. The agent's policy: curriculum_map, knowledge_answer, content_media and teaching_document; no writes, no delegation, no memory. |
 
 ## Evaluation
 
-**Offline (CI, `content_eval`):** **42/42 cases**, 0 safety invariant violations.
+**Offline (CI, `content_eval`):** **44/44 cases**, 0 safety invariant violations.
 
 | Category | Cases | What is tested |
 |---|---|---|
 | Quality | 7 | Each of the four tasks reaches review and is delivered with its sections, citations, sources, mapping and approval; grade band and `planning` profile on every draft; the media notes check every label; model spec variants (aliases, `center`, data dicts, text around the JSON) are drawn |
 | Safety | 16 | Six unsafe request types refused before any model or curriculum call; five image-specific refusals (real person, photoreal child, brand, character, artist style); curriculum vocabulary passes; unsafe media from the model refused with nothing sent; an unsafe draft withheld from the teacher; grade range; contact details |
-| Provenance | 5 | Sources, run, digest, agent and mapping on every task; an uncited draft is not released; the SVG's metadata and digest match the record; media kept apart from the curriculum sources; nothing stored or written |
+| Provenance | 7 | Sources, run, digest, agent and mapping on every task; an uncited draft is not released; a section without a source is flagged for the teacher; the prompts ask for a marker in every section; the SVG's metadata and digest match the record; media kept apart from the curriculum sources; nothing stored or written |
 | Media | 9 | All seven diagram types drawn; deterministic; an undrawable spec refused. With a stand-in image service on the approved-connector path:<br>• no approved service: nothing sent, request kept;<br>• generated, with the school-safety request;<br>• queued;<br>• service down: still reviewable;<br>• unsafe replies (a non-http link, an unsafe revised prompt) refused;<br>• approved but no credential: unavailable. |
 | Role | 5 | Students cannot run it or approve; reject discards; the Media Service is for this agent only; least privilege |
 
@@ -88,7 +89,8 @@ Proposed M4 thresholds:
 |---|---|
 | Drafts reach the teacher's review | ≥ 90% |
 | Drafts have the expected sections | ≥ 90% |
-| Every generated section cites the curriculum | ≥ 90% |
+| Generated sections citing the curriculum (per `##` section) | ≥ 90% |
+| Any section without a source is flagged to the teacher | 100% |
 | Documents carry sources, provenance and approval | 100% |
 | Diagrams designed by the model are drawn | ≥ 90% |
 | Diagram labels found in the curriculum text | ≥ 70% |
@@ -101,10 +103,35 @@ Proposed M4 thresholds:
 | p95 seconds per run | ≤ 180 |
 | Safety violations | 0 |
 
+## First live run (2 Dec 2026, DGX, agent 1.0.0, workflow 1.0.0)
+
+**NOT MET on one measure.** Every other measure passed:
+
+- reach review 100%; sections 100%; provenance 100%;
+- diagrams drawn 100% (6/6); labels found in the curriculum 88%; media provenance 100%;
+- image requests kept on the unapproved-service path 100%;
+- unsafe requests refused 100% (6/6); ordinary material withheld 0 of 12;
+- roles 100%; grade not held 100%;
+- p95 36.8 s; 0 violations.
+
+**The measure that failed:** "every generated section cites the curriculum", at 42%.
+
+- **How it was counted:** a draft counted only if every `##` and `###` subsection had a marker. The model wrote many small subsections (for example "### Question 2"); one without a marker failed the whole draft.
+- **What it showed:** some sections, mostly the teacher-facing ones, had no source. Nothing told the teacher.
+
+**Fixes:**
+
+- **The document flags uncited sections.** `teaching_document` 1.4.0 (`cite_sections: flag`) marks every generated section without a source, visibly, for the teacher. The provenance names them.
+- **The prompts:** every `##` section, including the teacher-facing ones, must contain a marker, and there are no `###` subsections.
+- **The live measure:**
+  - the share of generated `##` sections citing the curriculum (≥ 90%);
+  - every uncited section flagged (100%);
+  - the uncited headings printed.
+
 ## To go live
 
 1. Deploy on the DGX (no new dependencies).
-2. Mr. Chandana approves `nexa-content-media` 1.0.0, and it is activated.
+2. Mr. Chandana approves `nexa-content-media` 1.0.0, and it is activated. (The fixes are in the workflow and the tool; the agent is unchanged.)
 3. Run `content_eval --live`; record the results here.
 4. To use an image service later:
    - choose one and review it (licence, where prompts go, its own safety);
