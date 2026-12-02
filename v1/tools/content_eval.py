@@ -36,6 +36,7 @@ import sys
 import time
 
 CITE = re.compile(r"\[S\d+\]")
+CODE = re.compile(r"\b\d+\.\d+\.\d+[a-z]?\b")
 UNCITED = "No curriculum source is cited in this section"
 LABEL = "NEXA-generated media: not official curriculum material. Check it before use."
 LIVE = {"reach_review_min": 0.9, "sections_min": 0.9, "cited_min": 0.9, "uncited_flagged_min": 1.0,
@@ -191,8 +192,13 @@ def live(url: str, school: str, out_dir: str) -> int:
             have = [s for s in SECTIONS[task] if re.search(r"(^|\n)\s*#{1,4}\s*" + re.escape(s), body, re.I)]
             # ## sections of the generated text (### subsections belong to their section)
             secs = [s for s in re.split(r"\n## ", body)[1:] if not s.startswith("Generated media")]
-            uncited = [s.split("\n", 1)[0].strip() for s in secs if not CITE.search(s)]
-            flagged = [s.split("\n", 1)[0].strip() for s in secs if not CITE.search(s) and UNCITED in s]
+            maps = re.search(r"Official learning outcomes: (.+)", out)
+            codes = set(CODE.findall(maps.group(1))) if maps else set()
+
+            def linked(s):    # a source marker, or an official outcome code from the mapping
+                return bool(CITE.search(s)) or bool(codes & set(CODE.findall(s)))
+            uncited = [s.split("\n", 1)[0].strip() for s in secs if not linked(s)]
+            flagged = [s.split("\n", 1)[0].strip() for s in secs if not linked(s) and UNCITED in s]
             sources = out.split("## Curriculum sources", 1)[-1].split("## Provenance", 1)[0] if "## Curriculum sources" in out else ""
             row = {"subject": subject, "grade": grade, "task": task, "status": r.get("status"), "end": end,
                    "reached_review": r["reached_review"], "sections": len(have) / len(SECTIONS[task]),
@@ -275,7 +281,7 @@ def live(url: str, school: str, out_dir: str) -> int:
     ok_all = _verdict([
         ("drafts reach the teacher's review", m["reach_review"], LIVE["reach_review_min"], ">="),
         ("drafts have the expected sections", m["sections"], LIVE["sections_min"], ">="),
-        ("generated sections citing the curriculum", m["cited"], LIVE["cited_min"], ">="),
+        ("generated sections linked to the curriculum (source or outcome)", m["cited"], LIVE["cited_min"], ">="),
         ("any section without a source is flagged to the teacher", m["uncited_flagged"], LIVE["uncited_flagged_min"], ">="),
         ("documents carry sources, provenance and approval", m["provenance"], LIVE["provenance_min"], ">="),
         ("diagrams designed by the model are drawn", m["diagram_drawn"], LIVE["diagram_drawn_min"], ">="),

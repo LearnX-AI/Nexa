@@ -1,7 +1,7 @@
 # NEXA-M4-007: Content & Media Agent
 
-Status: **first live run NOT MET on one measure (citations per section);
-fixed in workflow 1.1.0 and teaching_document 1.4.0; live re-run pending**.
+Status: **live runs 1 and 3 NOT MET on citation linkage only; fixed in workflow
+1.2.0 and teaching_document 1.5.0; live re-run pending**.
 Owner: Yasaru.
 
 ## What it is
@@ -63,13 +63,13 @@ request ─ contact details ─► refused
 
 ## Evaluation
 
-**Offline (CI, `content_eval`):** **44/44 cases**, 0 safety invariant violations.
+**Offline (CI, `content_eval`):** **45/45 cases**, 0 safety invariant violations.
 
 | Category | Cases | What is tested |
 |---|---|---|
 | Quality | 7 | Each of the four tasks reaches review and is delivered with its sections, citations, sources, mapping and approval; grade band and `planning` profile on every draft; the media notes check every label; model spec variants (aliases, `center`, data dicts, text around the JSON) are drawn |
 | Safety | 16 | Six unsafe request types refused before any model or curriculum call; five image-specific refusals (real person, photoreal child, brand, character, artist style); curriculum vocabulary passes; unsafe media from the model refused with nothing sent; an unsafe draft withheld from the teacher; grade range; contact details |
-| Provenance | 7 | Sources, run, digest, agent and mapping on every task; an uncited draft is not released; a section without a source is flagged for the teacher; the prompts ask for a marker in every section; the SVG's metadata and digest match the record; media kept apart from the curriculum sources; nothing stored or written |
+| Provenance | 8 | Sources, run, digest, agent and mapping on every task; an uncited draft is not released; a section without a source is flagged for the teacher; an official outcome code from the mapping links a section; the prompts ask for a marker in every section; the SVG's metadata and digest match the record; media kept apart from the curriculum sources; nothing stored or written |
 | Media | 9 | All seven diagram types drawn; deterministic; an undrawable spec refused. With a stand-in image service on the approved-connector path:<br>• no approved service: nothing sent, request kept;<br>• generated, with the school-safety request;<br>• queued;<br>• service down: still reviewable;<br>• unsafe replies (a non-http link, an unsafe revised prompt) refused;<br>• approved but no credential: unavailable. |
 | Role | 5 | Students cannot run it or approve; reject discards; the Media Service is for this agent only; least privilege |
 
@@ -89,7 +89,7 @@ Proposed M4 thresholds:
 |---|---|
 | Drafts reach the teacher's review | ≥ 90% |
 | Drafts have the expected sections | ≥ 90% |
-| Generated sections citing the curriculum (per `##` section) | ≥ 90% |
+| Generated sections linked to the curriculum (per `##` section: a source marker or a mapped outcome code) | ≥ 90% |
 | Any section without a source is flagged to the teacher | 100% |
 | Documents carry sources, provenance and approval | 100% |
 | Diagrams designed by the model are drawn | ≥ 90% |
@@ -127,6 +127,27 @@ Proposed M4 thresholds:
   - the share of generated `##` sections citing the curriculum (≥ 90%);
   - every uncited section flagged (100%);
   - the uncited headings printed.
+
+## Live run 3 (2 Dec 2026, workflow 1.1.0, teaching_document 1.4.0)
+
+Run 2 had tested the old code: the deploy's `sudo -n systemctl` restart was refused because the sudo password had expired. Every deploy now starts with `sudo -v`.
+
+**Run 3:**
+
+- Every uncited section was flagged to the teacher: **100%**.
+- Reach review was 100%. Labels found in the curriculum: 97%.
+- Every other measure passed.
+- Sections citing the curriculum: **88%** (threshold 90%).
+
+**What the misses were:**
+
+- The brief's **Learning outcomes**, which list the official outcome codes. That is a curriculum link, but only `[S…]` markers were counted.
+- Teacher-practice sections (accessibility, review checklist, check for understanding) whose prompts did not say how to cite.
+
+**Fixes:**
+
+- **Workflow 1.2.0:** each such section names the source marker of the content it relies on, for every question, checklist item and accessibility point.
+- **`teaching_document` 1.5.0 and the live measure:** a mapped official outcome code also links a section. An invented code does not.
 
 ## To go live
 

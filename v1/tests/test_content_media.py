@@ -210,3 +210,10 @@ def test_uncited_sections_are_flagged():
     assert flagged == ["B"] and out.count(UNCITED_FLAG) == 1
     assert out.index(UNCITED_FLAG) < out.index("## C") and out.endswith("## Curriculum mapping\n- Grade 11\n")
     assert flag_uncited_sections("## A\n[S1]\n## B\n")[1] == []     # an empty section is not flagged
+
+
+def test_an_official_outcome_code_links_a_section():
+    from v1.tool_gateway.handlers import flag_uncited_sections
+    body = "## Learning outcomes\n- 11.1.1: Explain Mendel's laws.\n\n## Other\n- 12.9.9: invented code.\n"
+    _, flagged = flag_uncited_sections(body, frozenset({"11.1.1"}))
+    assert flagged == ["Other"]          # a mapped code links; an invented one does not
