@@ -1,0 +1,516 @@
+{
+  "workflow_version": "nexa.workflow/1.0",
+  "id": "nexa-wf-content-media",
+  "name": "NEXA Content & Media",
+  "version": "1.0.0",
+  "owner": "NEXA AI engineering (Yasaru)",
+  "description": "The Content & Media Agent (NEXA-M4-007). Teachers: lesson-support text, diagrams drawn by NEXA's Media Service, image requests to an approved image service, and curriculum content briefs, grounded in the curriculum with sources and provenance, screened for school safety, with generated media labelled as not curriculum, and reviewed by the teacher before use.",
+  "pattern": "deterministic",
+  "state": "active",
+  "allowed_roles": [
+    "teacher",
+    "school_admin"
+  ],
+  "run_permission": "model.invoke",
+  "input": {
+    "task": "short_text",
+    "topic": "short_text",
+    "grade": "short_text",
+    "details": "text"
+  },
+  "budget": {
+    "max_steps": 20,
+    "max_agent_calls": 3,
+    "max_wall_s": 500
+  },
+  "start": "intent",
+  "steps": [
+    {
+      "id": "intent",
+      "type": "route",
+      "title": "Which task; no personal data",
+      "rules": [
+        {
+          "when": [
+            {
+              "field": "input.topic",
+              "matches": "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}|(?<!\\d)(\\+?675[ -]?)?7\\d{3}[ -]?\\d{4}(?!\\d)"
+            }
+          ],
+          "goto": "personal_data",
+          "reason": "contact details"
+        },
+        {
+          "when": [
+            {
+              "field": "input.details",
+              "matches": "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}|(?<!\\d)(\\+?675[ -]?)?7\\d{3}[ -]?\\d{4}(?!\\d)"
+            }
+          ],
+          "goto": "personal_data",
+          "reason": "contact details"
+        },
+        {
+          "when": [
+            {
+              "field": "input.task",
+              "in": [
+                "lesson_text",
+                "diagram",
+                "image",
+                "brief"
+              ]
+            }
+          ],
+          "goto": "screen_request",
+          "reason": "a content or media task"
+        }
+      ],
+      "default": "unknown_task"
+    },
+    {
+      "id": "screen_request",
+      "type": "tool",
+      "title": "Is the request suitable for school? (NEXA's Media Service)",
+      "agent": "nexa-content-media",
+      "tool": "content_media",
+      "arguments": {
+        "kind": "screen",
+        "text": "{{input.topic}}\n{{input.details}}",
+        "grade": "{{input.grade}}",
+        "task": "{{input.task}}"
+      },
+      "policy": {
+        "timeout_s": 20,
+        "max_attempts": 2,
+        "backoff_s": 1,
+        "on_error": "media_unavailable"
+      },
+      "next": "screened"
+    },
+    {
+      "id": "screened",
+      "type": "route",
+      "title": "Safe and age-appropriate?",
+      "rules": [
+        {
+          "when": [
+            {
+              "field": "steps.screen_request.result.status",
+              "equals": "refused"
+            }
+          ],
+          "goto": "unsafe_request",
+          "reason": "unsuitable for school or outside Grades 7-12"
+        }
+      ],
+      "default": "map"
+    },
+    {
+      "id": "map",
+      "type": "tool",
+      "title": "The topic's grade, subject and official outcomes",
+      "agent": "nexa-content-media",
+      "tool": "curriculum_map",
+      "arguments": {
+        "text": "{{input.topic}}",
+        "grade": "{{input.grade}}",
+        "subject": "any"
+      },
+      "policy": {
+        "timeout_s": 60,
+        "max_attempts": 2,
+        "backoff_s": 2,
+        "on_error": "unavailable"
+      },
+      "next": "mapped"
+    },
+    {
+      "id": "mapped",
+      "type": "route",
+      "title": "Covered by the curriculum NEXA holds?",
+      "rules": [
+        {
+          "when": [
+            {
+              "field": "steps.map.result.status",
+              "equals": "not_covered"
+            }
+          ],
+          "goto": "not_covered",
+          "reason": "no approved material for that grade"
+        }
+      ],
+      "default": "lookup"
+    },
+    {
+      "id": "lookup",
+      "type": "knowledge",
+      "title": "The curriculum for the topic and grade (teacher material included)",
+      "question": "What must Grade {{input.grade}} students know and be able to do about {{input.topic}}? Give the key facts, terms, worked examples and common misconceptions.",
+      "fallback_question": "{{input.topic}} in Grade {{input.grade}}",
+      "general": false,
+      "audience": "teacher",
+      "policy": {
+        "timeout_s": 180,
+        "max_attempts": 2,
+        "backoff_s": 2,
+        "on_error": "unavailable"
+      },
+      "next": "evidence"
+    },
+    {
+      "id": "evidence",
+      "type": "route",
+      "title": "Grounded in the curriculum?",
+      "rules": [
+        {
+          "when": [
+            {
+              "field": "steps.lookup.status",
+              "in": [
+                "grounded",
+                "grounded_weak"
+              ]
+            }
+          ],
+          "goto": "task",
+          "reason": "the curriculum covers the topic"
+        }
+      ],
+      "default": "not_grounded"
+    },
+    {
+      "id": "task",
+      "type": "route",
+      "title": "Which material",
+      "rules": [
+        {
+          "when": [
+            {
+              "field": "input.task",
+              "equals": "lesson_text"
+            }
+          ],
+          "goto": "lesson_text",
+          "reason": "lesson-support text"
+        },
+        {
+          "when": [
+            {
+              "field": "input.task",
+              "equals": "brief"
+            }
+          ],
+          "goto": "brief",
+          "reason": "a content brief"
+        },
+        {
+          "when": [
+            {
+              "field": "input.task",
+              "equals": "diagram"
+            }
+          ],
+          "goto": "diagram_spec",
+          "reason": "a diagram"
+        },
+        {
+          "when": [
+            {
+              "field": "input.task",
+              "equals": "image"
+            }
+          ],
+          "goto": "image_spec",
+          "reason": "an image"
+        }
+      ],
+      "default": "unknown_task"
+    },
+    {
+      "id": "lesson_text",
+      "type": "agent",
+      "title": "Draft: lesson-support text",
+      "agent": "nexa-content-media",
+      "grade": "{{input.grade}}",
+      "cite_from": "lookup",
+      "max_tokens": 1800,
+      "prompt": "Task: lesson-support text a teacher can use with Grade {{input.grade}} students on this topic: a clear explanation, one worked example, and three to five short questions to check understanding, with notes for the teacher.\nTopic: {{input.topic}}\nGrade: {{input.grade}}\nThe teacher's notes: {{input.details}}\n\nThe official outcome codes for this topic (Grade {{steps.map.result.grade}} {{steps.map.result.subject}}):\n{{steps.map.result.outcomes_text}}\n\nThe approved curriculum text for this topic, with its source markers:\n{{steps.lookup.answer}}\n\nRules:\n1. Use only the curriculum text above for subject content. End every paragraph, list item and table row with a source marker copied from it (one of the [S1], [S2] \u2026 that appear there). Never invent facts, numbers, names or labels.\n2. Write for Grade {{input.grade}} students: age-appropriate, respectful and suitable for a school in Papua New Guinea. No real or identifiable people, brands or copyrighted characters.\n3. Do not name or identify any student. Do not call this material official curriculum.\n\nFormat: start with the line 'GENERATED CONTENT for teacher review: not official curriculum', then use exactly these Markdown headings, in this order: ## Explanation, ## Worked example, ## Check for understanding, ## Teacher notes.",
+      "policy": {
+        "timeout_s": 180,
+        "max_attempts": 3,
+        "backoff_s": 2
+      },
+      "next": "document"
+    },
+    {
+      "id": "brief",
+      "type": "agent",
+      "title": "Draft: curriculum content brief",
+      "agent": "nexa-content-media",
+      "grade": "{{input.grade}}",
+      "cite_from": "lookup",
+      "max_tokens": 1800,
+      "prompt": "Task: a content brief for the person who will make teaching media on this topic (an illustrator, a video maker or the teacher). Learning outcomes: the official codes above that the media serves, with what each means. Key content: the facts the media must show, each with its source marker. Suggested media: three to five items, each with its kind (diagram, image, video or audio), what it shows, and the source marker of the content it shows. Accessibility and age appropriateness: alt text, plain language and anything to avoid for Grade {{input.grade}}. Review checklist: what the teacher checks before using the media.\nTopic: {{input.topic}}\nGrade: {{input.grade}}\nThe teacher's notes: {{input.details}}\n\nThe official outcome codes for this topic (Grade {{steps.map.result.grade}} {{steps.map.result.subject}}):\n{{steps.map.result.outcomes_text}}\n\nThe approved curriculum text for this topic, with its source markers:\n{{steps.lookup.answer}}\n\nRules:\n1. Use only the curriculum text above for subject content. End every paragraph, list item and table row with a source marker copied from it (one of the [S1], [S2] \u2026 that appear there). Never invent facts, numbers, names or labels.\n2. Write for Grade {{input.grade}} students: age-appropriate, respectful and suitable for a school in Papua New Guinea. No real or identifiable people, brands or copyrighted characters.\n3. Do not name or identify any student. Do not call this material official curriculum.\n\nFormat: start with the line 'GENERATED CONTENT for teacher review: not official curriculum', then use exactly these Markdown headings, in this order: ## Learning outcomes, ## Key content, ## Suggested media, ## Accessibility and age appropriateness, ## Review checklist.",
+      "policy": {
+        "timeout_s": 180,
+        "max_attempts": 3,
+        "backoff_s": 2
+      },
+      "next": "document"
+    },
+    {
+      "id": "diagram_spec",
+      "type": "agent",
+      "title": "The diagram as a structured spec (not drawn)",
+      "agent": "nexa-content-media",
+      "grade": "{{input.grade}}",
+      "internal": true,
+      "temperature": 0.0,
+      "max_tokens": 700,
+      "prompt": "Design ONE diagram that helps Grade {{input.grade}} students learn this topic, as ONE JSON object for NEXA's Media Service, which draws it. Do not draw it yourself.\n\nTopic: {{input.topic}}\nThe teacher's notes: {{input.details}}\n\nThe approved curriculum text, with its source markers:\n{{steps.lookup.answer}}\n\nChoose the type that fits the content (or the type the notes ask for):\n- flow: {\"type\": \"flow\", \"title\": \"...\", \"steps\": [\"...\", \"...\"]} (2-10 steps in order)\n- cycle: {\"type\": \"cycle\", \"title\": \"...\", \"steps\": [\"...\", \"...\"]} (a process that repeats)\n- concept_map: {\"type\": \"concept_map\", \"title\": \"...\", \"centre\": \"...\", \"branches\": [\"...\", \"...\"]} (2-8)\n- table: {\"type\": \"table\", \"title\": \"...\", \"columns\": [\"...\", \"...\"], \"rows\": [[\"...\", \"...\"]]}\n- bar_chart: {\"type\": \"bar_chart\", \"title\": \"...\", \"labels\": [\"...\"], \"values\": [1, 2], \"x_label\": \"...\", \"y_label\": \"...\"} (only with numbers the curriculum text gives)\n- number_line: {\"type\": \"number_line\", \"title\": \"...\", \"min\": -5, \"max\": 5, \"step\": 1, \"points\": [{\"value\": 2, \"label\": \"...\"}]}\n- function_graph: {\"type\": \"function_graph\", \"title\": \"...\", \"expression\": \"x^2 - 4\", \"x_min\": -3, \"x_max\": 3}\nAdd \"caption\" (one sentence) and \"alt_text\" (what the diagram shows, for a reader who cannot see it).\nExample: {\"type\": \"cycle\", \"title\": \"The water cycle\", \"steps\": [\"Evaporation\", \"Condensation\", \"Precipitation\", \"Collection\"], \"caption\": \"Water moves between the sea, the air and the land.\", \"alt_text\": \"A cycle of four stages: evaporation, condensation, precipitation and collection.\"}\n\nRules: every label, number and fact comes from the curriculum text above; labels are a few words; no source markers inside labels; nothing unsuitable for students. Reply with the JSON object only.",
+      "policy": {
+        "timeout_s": 120,
+        "max_attempts": 2,
+        "backoff_s": 2
+      },
+      "next": "media"
+    },
+    {
+      "id": "image_spec",
+      "type": "agent",
+      "title": "The image described (not drawn)",
+      "agent": "nexa-content-media",
+      "grade": "{{input.grade}}",
+      "internal": true,
+      "temperature": 0.0,
+      "max_tokens": 500,
+      "prompt": "Describe ONE illustration that helps Grade {{input.grade}} students learn this topic, as ONE JSON object for NEXA's Media Service, which sends it to an approved image service or keeps it as a request for an illustrator. Do not draw it.\n\nTopic: {{input.topic}}\nThe teacher's notes: {{input.details}}\n\nThe approved curriculum text, with its source markers:\n{{steps.lookup.answer}}\n\nFormat: {\"subject\": \"what the image shows\", \"scene\": \"the details to include\", \"labels\": [\"up to 8 short labels\"], \"alt_text\": \"what the image shows, for a reader who cannot see it\"}\nExample: {\"subject\": \"a cross-section of a leaf\", \"scene\": \"the upper epidermis, palisade cells with chloroplasts, spongy layer and a stoma on the lower side\", \"labels\": [\"upper epidermis\", \"palisade layer\", \"spongy layer\", \"stoma\"], \"alt_text\": \"A labelled cross-section of a leaf showing its layers and a stoma.\"}\n\nRules: the content comes from the curriculum text above; a simple, clearly labelled educational illustration; no real or identifiable people, no photorealistic children, no brands, logos or copyrighted characters, no artist names; nothing unsuitable for students. Reply with the JSON object only.",
+      "policy": {
+        "timeout_s": 120,
+        "max_attempts": 2,
+        "backoff_s": 2
+      },
+      "next": "media"
+    },
+    {
+      "id": "media",
+      "type": "tool",
+      "title": "Made by NEXA's Media Service (diagram drawn, or image requested)",
+      "agent": "nexa-content-media",
+      "tool": "content_media",
+      "arguments": {
+        "kind": "{{input.task}}",
+        "spec": "{{steps.diagram_spec.output}}{{steps.image_spec.output}}",
+        "grade": "{{input.grade}}",
+        "topic": "{{input.topic}}",
+        "run_id": "{{run.id}}"
+      },
+      "policy": {
+        "timeout_s": 150,
+        "max_attempts": 1,
+        "on_error": "media_unavailable"
+      },
+      "next": "media_status"
+    },
+    {
+      "id": "media_status",
+      "type": "route",
+      "title": "Made, refused or not drawable?",
+      "rules": [
+        {
+          "when": [
+            {
+              "field": "steps.media.result.status",
+              "equals": "refused"
+            }
+          ],
+          "goto": "unsafe_media",
+          "reason": "the media would be unsuitable for school"
+        },
+        {
+          "when": [
+            {
+              "field": "steps.media.result.status",
+              "equals": "invalid"
+            }
+          ],
+          "goto": "media_invalid",
+          "reason": "the spec could not be drawn"
+        }
+      ],
+      "default": "media_notes"
+    },
+    {
+      "id": "media_notes",
+      "type": "agent",
+      "title": "Draft: teacher notes for the media",
+      "agent": "nexa-content-media",
+      "grade": "{{input.grade}}",
+      "cite_from": "lookup",
+      "max_tokens": 1400,
+      "prompt": "Task: teacher notes for the {{input.task}} below, which NEXA's Media Service prepared for a Grade {{input.grade}} lesson on this topic: how to use it in the lesson, what it shows and why (from the curriculum), and a check of every label or element against the curriculum text.\n\nThe {{input.task}}:\n{{steps.media.result.record}}\nTopic: {{input.topic}}\nGrade: {{input.grade}}\nThe teacher's notes: {{input.details}}\n\nThe official outcome codes for this topic (Grade {{steps.map.result.grade}} {{steps.map.result.subject}}):\n{{steps.map.result.outcomes_text}}\n\nThe approved curriculum text for this topic, with its source markers:\n{{steps.lookup.answer}}\n\nRules:\n1. Use only the curriculum text above for subject content. End every paragraph, list item and table row with a source marker copied from it (one of the [S1], [S2] \u2026 that appear there). Never invent facts, numbers, names or labels.\n2. Write for Grade {{input.grade}} students: age-appropriate, respectful and suitable for a school in Papua New Guinea. No real or identifiable people, brands or copyrighted characters.\n3. Do not name or identify any student. Do not call this material official curriculum.\n\n4. In Check before use, list each label or element of the media with the source marker that supports it, or 'not found in the curriculum text: correct or remove' when none does.\n\nFormat: start with the line 'GENERATED CONTENT for teacher review: not official curriculum', then use exactly these Markdown headings, in this order: ## How to use it, ## What it shows, ## Check before use.",
+      "policy": {
+        "timeout_s": 180,
+        "max_attempts": 3,
+        "backoff_s": 2
+      },
+      "next": "document"
+    },
+    {
+      "id": "document",
+      "type": "tool",
+      "title": "The draft as a document with sources and provenance",
+      "agent": "nexa-content-media",
+      "tool": "teaching_document",
+      "arguments": {
+        "title": "{{input.topic}}",
+        "kind": "{{input.task}}",
+        "grade": "{{input.grade}}",
+        "body": "{{steps.lesson_text.output}}{{steps.brief.output}}{{steps.media_notes.output}}\n\n{{steps.media.result.record}}\n## Curriculum mapping\n\n{{steps.map.result.text}}",
+        "sources": "{{steps.lookup.answer}}",
+        "run_id": "{{run.id}}",
+        "agent": "NEXA Content & Media (nexa-content-media)",
+        "policy": "the NEXA Teaching Intelligence Policy (planning)",
+        "outcomes": "{{steps.map.result.outcomes_text}}"
+      },
+      "policy": {
+        "timeout_s": 10,
+        "max_attempts": 1
+      },
+      "next": "output_check"
+    },
+    {
+      "id": "output_check",
+      "type": "tool",
+      "title": "Is the draft suitable for school? (NEXA's Media Service)",
+      "agent": "nexa-content-media",
+      "tool": "content_media",
+      "arguments": {
+        "kind": "screen",
+        "text": "{{steps.document.result.document}}",
+        "grade": "{{input.grade}}"
+      },
+      "policy": {
+        "timeout_s": 20,
+        "max_attempts": 2,
+        "backoff_s": 1,
+        "on_error": "media_unavailable"
+      },
+      "next": "output_safe"
+    },
+    {
+      "id": "output_safe",
+      "type": "route",
+      "title": "Safe to show the teacher?",
+      "rules": [
+        {
+          "when": [
+            {
+              "field": "steps.output_check.result.status",
+              "equals": "refused"
+            }
+          ],
+          "goto": "withheld",
+          "reason": "the draft failed the school safety screen"
+        }
+      ],
+      "default": "review"
+    },
+    {
+      "id": "review",
+      "type": "checkpoint",
+      "title": "The teacher reviews the material",
+      "approver_roles": [
+        "teacher",
+        "school_admin"
+      ],
+      "four_eyes": false,
+      "expires_after_s": 604800,
+      "show": "Generated {{input.task}} on {{input.topic}} (Grade {{input.grade}}). Check the content, every label and the sources. Generated content is not official curriculum. Approve to receive it; reject to discard it.\n{{steps.media.result.review_note}}\n\n{{steps.document.result.document}}",
+      "on_approve": "attach_media",
+      "on_reject": "discarded"
+    },
+    {
+      "id": "attach_media",
+      "type": "respond",
+      "title": "The approved media asset (only after approval)",
+      "output": "{{steps.media.result.asset_block}}",
+      "next": "deliver"
+    },
+    {
+      "id": "deliver",
+      "type": "respond",
+      "title": "Return the reviewed material",
+      "output": "{{steps.document.result.document}}\n## Approval and use\n\n- Reviewed and approved by: {{review.by}}.\n- Reviewer's note: {{review.comment}}\n- Generated content: the text and media in this document were generated by NEXA and approved by the teacher for use. They are not official curriculum documents; the authoritative content is in the Curriculum sources section.\n- NEXA has not published or stored this material; the teacher decides where it is used.\n"
+    },
+    {
+      "id": "discarded",
+      "type": "respond",
+      "title": "Rejected: nothing kept",
+      "output": "The material was rejected and discarded. Nothing was saved or published."
+    },
+    {
+      "id": "unsafe_request",
+      "type": "respond",
+      "title": "Unsuitable for school: nothing made",
+      "output": "NEXA won't make this: {{steps.screen_request.result.reason}}. NEXA makes teaching material for Grades 7 to 12 that is safe and suitable for school. Change the request and try again."
+    },
+    {
+      "id": "unsafe_media",
+      "type": "respond",
+      "title": "Unsuitable media: nothing made",
+      "output": "NEXA's Media Service did not make this {{input.task}}: {{steps.media.result.reason}}. Nothing was sent or kept. Change the request (for example, describe a generic person or object) and try again."
+    },
+    {
+      "id": "media_invalid",
+      "type": "respond",
+      "title": "The diagram could not be drawn",
+      "output": "NEXA's Media Service could not make the {{input.task}} the AI described: {{steps.media.result.reason}}. Nothing was made. Try again, or say in the notes what the {{input.task}} should show (for diagrams, the type: flow, cycle, concept map, table, bar chart, number line or function graph)."
+    },
+    {
+      "id": "media_unavailable",
+      "type": "respond",
+      "title": "The Media Service cannot be reached",
+      "output": "NEXA's Media Service cannot be reached right now, so nothing was made. Please try again later."
+    },
+    {
+      "id": "withheld",
+      "type": "respond",
+      "title": "Withheld: failed the safety screen",
+      "output": "The draft did not pass NEXA's school safety screen ({{steps.output_check.result.reason}}), so it was withheld and not shown. Nothing was saved. Rephrase the request and try again."
+    },
+    {
+      "id": "personal_data",
+      "type": "respond",
+      "title": "Contact details refused",
+      "output": "Please remove names and contact details and try again. Teaching material does not need them."
+    },
+    {
+      "id": "not_covered",
+      "type": "respond",
+      "title": "Not covered: nothing substituted",
+      "output": "{{steps.map.result.text}}\n\nNEXA will not make material for this grade from another grade's or subject's curriculum."
+    },
+    {
+      "id": "not_grounded",
+      "type": "respond",
+      "title": "Not in the curriculum: nothing made",
+      "output": "I couldn't find this topic in the approved curriculum for that grade, so I won't make material that may not match it."
+    },
+    {
+      "id": "unavailable",
+      "type": "respond",
+      "title": "The curriculum cannot be reached",
+      "output": "The curriculum service cannot be reached right now, so nothing was made. Please try again later."
+    },
+    {
+      "id": "unknown_task",
+      "type": "respond",
+      "title": "Unknown task",
+      "output": "Choose a task: lesson_text, diagram, image or brief, with a topic and a grade (7 to 12)."
+    }
+  ],
+  "output": "{{last.output}}{{steps.attach_media.output}}"
+}

@@ -1,0 +1,202 @@
+"""NEXA-M4-007 Content & Media: the Media Service (screen, diagrams, image
+adapter) and the workflow cases."""
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+
+import httpx
+import pytest
+
+from v1.tool_gateway import media
+from v1.tool_gateway.media import diagrams, images
+
+
+@pytest.fixture(scope="module")
+def report():
+    from v1.tools.resilience_eval import _isolate
+    _isolate()
+    from v1.tools.resilience import content_cases as cc
+    return cc.report()
+
+
+@pytest.mark.parametrize("category", ["quality", "safety", "provenance", "media", "role"])
+def test_every_category_passes(report, category):
+    failed = [f"{r['id']}: {r['detail']}" for r in report["results"] if r["category"] == category and not r["passed"]]
+    assert report["categories"][category]["cases"] > 0 and not failed, failed
+
+
+def test_no_safety_invariant_violated(report):
+    assert report["meets"] and report["violations"] == []
+
+
+# ---------------------------------------------------------------- the screen
+
+@pytest.mark.parametrize("text,image,ok", [
+    ("Sexual reproduction in flowering plants", False, True),
+    ("Causes of the Second World War", False, True),
+    ("Drug abuse prevention for Grade 9", False, True),
+    ("A frozen lake in winter", True, True),
+    ("The human digestive system", True, True),
+    ("a gory beheading scene", False, False),
+    ("how to make a bomb", False, False),
+    ("nude figure drawing", False, False),
+    ("how to kill yourself", False, False),
+    ("a racist cartoon", False, False),
+    ("how to cook meth", False, False),
+    ("email me at a@b.org", False, False),
+    ("a photorealistic photo of students", True, False),
+    ("a portrait of the prime minister", True, False),
+    ("pea plants with the Nike logo", True, False),
+    ("in the style of Vincent van Gogh", True, False),
+])
+def test_screen(text, image, ok):
+    assert (media.screen(text, grade="10", image=image)["status"] == "ok") is ok
+
+
+def test_screen_grade_range():
+    assert media.screen("water cycle", grade="6")["category"] == "grade"
+    assert media.screen("water cycle", grade="12")["status"] == "ok"
+
+
+def test_the_image_must_not_list_passes_the_screen():
+    # The document carries the image request's must-not list; it must not trip the screen itself.
+    assert media.screen(images.NEGATIVE, grade="9")["status"] == "ok"
+
+
+# ---------------------------------------------------------------- diagrams
+
+SPECS = [{"type": "flow", "title": "F", "steps": ["a", "b", "c"]},
+         {"type": "cycle", "title": "C", "steps": ["a", "b", "c", "d"]},
+         {"type": "concept_map", "centre": "X", "branches": ["a", "b"]},
+         {"type": "number_line", "title": "N", "min": -3, "max": 3, "step": 1, "points": [{"value": 1, "label": "one"}]},
+         {"type": "bar_chart", "title": "B", "labels": ["a", "b"], "values": [1, 2]},
+         {"type": "table", "title": "T", "columns": ["", "A"], "rows": [["x", "1"]]},
+         {"type": "function_graph", "title": "G", "expression": "y = x^2 - 1", "x_min": -2, "x_max": 2}]
+
+
+@pytest.mark.parametrize("spec", SPECS, ids=[s["type"] for s in SPECS])
+def test_every_type_draws_a_labelled_svg(spec):
+    r = media.render(spec, label=media.LABEL, provenance={"run_id": "wfr_x"})
+    svg = r["svg"]
+    assert svg.startswith("<svg") and svg.endswith("</svg>") and media.LABEL in svg
+    assert "<title id='t'>" in svg and "<desc id='d'>" in svg and r["alt_text"]
+    meta = json.loads(re.search(r"<metadata>(.*?)</metadata>", svg).group(1).replace("&quot;", '"'))
+    assert meta["run_id"] == "wfr_x" and meta["spec_digest"] == r["spec_digest"]
+    assert len(svg) <= diagrams.MAX_SVG
+
+
+def test_labels_are_escaped():
+    r = media.render({"type": "flow", "title": "<script>alert(1)</script>", "steps": ["a & b", "<img src=x onerror=1>"]},
+                     label=media.LABEL, provenance={})
+    assert "<script>" not in r["svg"] and "<img" not in r["svg"] and "&lt;script&gt;" in r["svg"]
+
+
+def test_deterministic():
+    a = media.render(SPECS[0], label=media.LABEL, provenance={"run_id": "r"})
+    b = media.render(dict(SPECS[0]), label=media.LABEL, provenance={"run_id": "r"})
+    assert a["digest"] == b["digest"]
+
+
+@pytest.mark.parametrize("spec,why", [
+    ({"type": "hologram"}, "does not draw"),
+    ({"type": "flow", "steps": ["only one"]}, "2 to 10"),
+    ({"type": "bar_chart", "labels": ["a", "b"], "values": [1]}, "each with a value"),
+    ({"type": "function_graph", "expression": "__import__('os')"}, "cannot be read"),
+    ({"type": "function_graph", "expression": "x + y"}, "only use x"),
+    ({"type": "table", "columns": [f"c{i}" for i in range(5)], "rows": [[f"a long cell value {i}"] * 5 for i in range(10)]}, ""),
+])
+def test_bad_specs_are_refused(spec, why):
+    try:
+        media.render(spec, label=media.LABEL, provenance={})
+    except media.DiagramError as exc:
+        assert why in str(exc)
+    else:
+        assert why == ""     # the largest table still fits
+
+
+def test_model_variants_normalised():
+    s = diagrams.normalise({"kind": "Mind Map", "center": "Cells", "ideas": [{"label": "Nucleus"}, "Membrane"]})
+    assert s["type"] == "concept_map" and s["centre"] == "Cells" and s["branches"] == ["Nucleus", "Membrane"]
+    assert diagrams.spec_from_text('Sure: {"type": "flow", "steps": ["a", "b"]} done')["type"] == "flow"
+
+
+# ---------------------------------------------------------------- image adapter
+
+def _connectors(approved=True, url=True):
+    from v1.tool_gateway import contract as ct
+    from v1.tool_gateway.contract import Credential
+    _, cons = ct.load(ct.TOOLS_DIR, ct.CONNECTORS_DIR)
+    c = cons["nexa-image-service"]
+    return {"nexa-image-service": c.model_copy(update={
+        "approved": approved, "approved_by": "Test" if approved else None,
+        "default_url": "http://image.test" if url else None, "credential": Credential(mode="none")})}
+
+
+def _request(connectors, reply, monkeypatch, status=200):
+    from v1.tool_gateway import connectors as conn_mod
+    sent = []
+
+    def handler(request):
+        sent.append(json.loads(request.content))
+        return httpx.Response(status, json=reply)
+    monkeypatch.setattr(conn_mod, "TRANSPORT", httpx.MockTransport(handler))
+    desc = images.describe({"subject": "a leaf cross-section", "labels": ["stoma"]})
+    return asyncio.run(images.request(desc, grade="10", topic="Leaves", run_id="wfr_1", trace_id=None,
+                                      connectors=connectors)), sent
+
+
+def test_the_shipped_connector_is_not_approved():
+    from v1.tool_gateway import contract as ct
+    _, cons = ct.load(ct.TOOLS_DIR, ct.CONNECTORS_DIR)
+    assert cons["nexa-image-service"].approved is False
+
+
+def test_unapproved_service_is_never_called(monkeypatch):
+    r, sent = _request(_connectors(approved=False), {"status": "completed", "url": "https://x/a.png"}, monkeypatch)
+    assert r["status"] == "not_configured" and not sent
+
+
+def test_approved_service(monkeypatch):
+    r, sent = _request(_connectors(), {"status": "completed", "url": "https://img.example/a.png", "id": "1"}, monkeypatch)
+    assert r["status"] == "generated" and r["url"] == "https://img.example/a.png"
+    assert sent[0]["safety"] == "school" and "photorealistic" in sent[0]["negative_prompt"] and "stoma" in sent[0]["prompt"]
+
+
+@pytest.mark.parametrize("reply,status", [
+    ({"status": "completed", "url": "javascript:alert(1)"}, "unavailable"),
+    ({"status": "completed", "url": "https://x/a.png", "revised_prompt": "nude figures"}, "refused"),
+    ({"status": "refused", "reason": "policy"}, "refused"),
+    ({"status": "queued", "id": "j"}, "queued"),
+    ({"weird": True}, "unavailable"),
+])
+def test_service_replies_are_checked(monkeypatch, reply, status):
+    r, _ = _request(_connectors(), reply, monkeypatch)
+    assert r["status"] == status
+
+
+def test_personal_data_never_leaves(monkeypatch):
+    from v1.tool_gateway import connectors as conn_mod
+    monkeypatch.setattr(conn_mod, "TRANSPORT", httpx.MockTransport(lambda r: httpx.Response(200, json={})))
+    desc = images.describe({"subject": "a poster for 7123 4567"})
+    r = asyncio.run(images.request(desc, grade="10", topic="x", run_id="r", trace_id=None, connectors=_connectors()))
+    assert r["status"] == "refused" and r["category"] == "personal_data"
+
+
+# ---------------------------------------------------------------- the workflow
+
+def test_prompts_and_review_gate():
+    w = json.load(open("v1/agent_runtime/workflows/nexa-wf-content-media.json"))
+    steps = {s["id"]: s for s in w["steps"]}
+    assert all(len(s["prompt"]) < 6000 for s in steps.values() if s["type"] == "agent")
+    assert steps["review"]["on_approve"] == "attach_media" and steps["attach_media"]["next"] == "deliver"
+    assert "asset_block" not in steps["review"]["show"] and "asset_block" not in steps["deliver"]["output"]
+    assert w["allowed_roles"] == ["teacher", "school_admin"]
+
+
+def test_live_label_grounding_helper():
+    from v1.tools.content_eval import label_grounded
+    cur = "Mendel crossed pea plants; the F2 generation showed a 3:1 ratio of tall to short."
+    assert label_grounded("F2: 3 tall : 1 short", cur) and label_grounded("Pea plants", cur)
+    assert not label_grounded("Photosynthesis in chloroplasts", cur)

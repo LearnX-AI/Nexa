@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 import collections
+import json
 import math
 import operator
 import re
@@ -186,7 +187,10 @@ _KINDS = {"lesson_plan": "Lesson plan", "differentiation": "Differentiated lesso
           # NEXA-M4-005 Assessment & Feedback
           "questions": "Formative questions with answer guide", "assessment": "Formative assessment draft",
           "answer_guide": "Answer guide and rubric suggestions", "feedback": "Feedback explanation",
-          "align": "Assessment alignment to curriculum outcomes"}
+          "align": "Assessment alignment to curriculum outcomes",
+          # NEXA-M4-007 Content & Media
+          "lesson_text": "Lesson-support text", "diagram": "Diagram with teacher notes",
+          "image": "Image request with teacher notes", "brief": "Curriculum content brief"}
 _EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _PHONE = re.compile(r"(?<![\w.])(?:\+?675[ -]?)?7\d{3}[ -]?\d{4}(?![\w])")
 # Public service numbers the Teaching Intelligence Policy names (a test keeps
@@ -511,3 +515,115 @@ async def math_engine(args: dict[str, Any], call: Call) -> dict[str, Any]:
                        "The problem is not clear: ") + why
     out["spec"] = spec
     return out
+
+
+# ---------------------------------------------------------------- content and media (NEXA-M4-007)
+
+_MEDIA_TYPE = {"flow": "flow diagram", "cycle": "cycle diagram", "concept_map": "concept map",
+               "number_line": "number line", "bar_chart": "bar chart", "table": "table",
+               "function_graph": "function graph"}
+
+
+def _diagram_labels(s: dict[str, Any]) -> list[str]:
+    t = s["type"]
+    if t in ("flow", "cycle"):
+        return s["steps"]
+    if t == "concept_map":
+        return [s["centre"], *s["branches"]]
+    if t == "bar_chart":
+        return [f"{a}: {b:g}" for a, b in zip(s["labels"], s["values"])] + [x for x in (s["x_label"], s["y_label"]) if x]
+    if t == "table":
+        return [c for c in s["columns"] if c] + [" | ".join(r) for r in s["rows"]]
+    if t == "number_line":
+        return [f"{p['value']:g}" + (f" ({p['label']})" if p["label"] else "") for p in s["points"]] or [
+            f"{s['min']:g} to {s['max']:g}"]
+    return [f"y = {s['expression']}", f"x from {s['x_min']:g} to {s['x_max']:g}"]
+
+
+@handler("content_media")
+async def content_media(args: dict[str, Any], call: Call) -> dict[str, Any]:
+    """The NEXA Media Service: screen a request or a generated text, render a
+    diagram, or request an image from an approved image service. Stores
+    nothing; every asset is labelled as generated media with its provenance."""
+    from . import media
+    from .media import images
+    kind, grade, topic = args["kind"], args.get("grade") or "", (args.get("topic") or "").strip()
+    run_id = (args.get("run_id") or "").strip()
+    if kind == "screen":
+        r = media.screen(args.get("text") or "", grade=grade or None, image=args.get("task") == "image")
+        return {**r, "text": "suitable for school use" if r["status"] == "ok" else f"refused: {r['reason']}"}
+    prov = {"generator": media.SERVICE, "version": media.VERSION, "run_id": run_id, "grade": grade, "topic": topic[:120]}
+    if kind == "diagram":
+        try:
+            d = media.render(args.get("spec") or "", label=media.LABEL, provenance={**prov, "service": "nexa-diagram"})
+        except media.DiagramError as exc:
+            return {"status": "invalid", "reason": str(exc), "text": f"the diagram could not be drawn: {exc}",
+                    "record": "", "asset_block": ""}
+        s = d["spec"]
+        words = " ".join([s["title"], s["caption"], s["alt_text"], json.dumps(s, ensure_ascii=False)])
+        chk = media.screen(words, grade=grade or None)
+        if chk["status"] != "ok":
+            return {**chk, "text": f"refused: {chk['reason']}", "record": "", "asset_block": ""}
+        record = "\n".join([
+            "## Generated media (not curriculum content)", "",
+            f"- Type: {_MEDIA_TYPE[s['type']]}, drawn by NEXA's Media Service (nexa-diagram {media.VERSION}) from a "
+            "structured spec. No image model was used.",
+            f"- Title: {s['title']}",
+            f"- Labels: {'; '.join(_diagram_labels(s))}",
+            *([f"- Caption: {s['caption']}"] if s["caption"] else []),
+            f"- Alt text: {s['alt_text']}",
+            f"- Label on the asset: \"{media.LABEL}\"",
+            f"- Asset digest: {d['digest']}; spec digest: {d['spec_digest']}.",
+            "- The labels were written by the AI from the curriculum sources of this document: check every label "
+            "against them before use.", ""])
+        return {"status": "rendered", "service": "nexa-diagram", "service_version": media.VERSION, "label": media.LABEL,
+                "type": s["type"], "title": s["title"], "caption": s["caption"], "alt_text": s["alt_text"],
+                "digest": d["digest"], "spec_digest": d["spec_digest"], "record": record,
+                "asset_block": f"## Generated media asset\n\n{d['svg']}\n\n*{media.LABEL}*\n",
+                "review_note": (f"Review the diagram itself before approving: it is the media step's asset in this run "
+                                f"(asset digest {d['digest'][:23]}…). It is attached to the material only if you approve."),
+                "text": f"{_MEDIA_TYPE[s['type']]} '{s['title']}' rendered, {len(d['svg'])} bytes, {d['digest'][:19]}"}
+    # image
+    try:
+        desc = images.describe(args.get("spec") or "")
+    except ValueError as exc:
+        return {"status": "invalid", "reason": str(exc), "text": f"the image request is incomplete: {exc}",
+                "record": "", "asset_block": ""}
+    chk = media.screen(" ".join([topic, desc["subject"], desc["scene"], " ".join(desc["labels"]), desc["alt_text"]]),
+                       grade=grade or None, image=True)
+    if chk["status"] != "ok":
+        return {**chk, "text": f"refused: {chk['reason']}", "record": "", "asset_block": ""}
+    from .gateway import CONNECTORS
+    r = await images.request(desc, grade=grade, topic=topic, run_id=run_id, trace_id=call.trace_id,
+                             connectors=CONNECTORS)
+    if r["status"] == "refused":
+        return {**r, "text": f"refused: {r['reason']}", "record": "", "asset_block": ""}
+    c = CONNECTORS.get(images.CONNECTOR)
+    who = f"{images.CONNECTOR}, approved by {c.approved_by}" if c is not None and c.approved else "none approved"
+    status = {"generated": "generated by the approved image service; check it before use",
+              "queued": "accepted by the approved image service; the image will follow",
+              "not_configured": "not sent: no approved image service is configured. This is a complete media "
+                                "request for an illustrator or the teacher to fulfil",
+              "unavailable": f"not made: {r.get('reason')}. Kept as a media request"}[r["status"]]
+    record = "\n".join([
+        "## Generated media (not curriculum content)", "",
+        "- Type: image request, prepared by NEXA's Media Service.",
+        f"- Image service: {who}.",
+        f"- Status: {status}.",
+        *([f"- Image: {r['url']}"] if r.get("url") else []),
+        *([f"- Service request id: {r['id']}"] if r.get("id") else []),
+        f"- What to draw: {r['prompt']}",
+        f"- It must not contain: {images.NEGATIVE}.",
+        f"- Alt text: {desc['alt_text']}",
+        f"- Label to show with the image: \"{media.LABEL}\"",
+        "- The description was written by the AI from the curriculum sources of this document: check it against "
+        "them before use.", ""])
+    asset = (f"## Generated media asset\n\n![{desc['alt_text']}]({r['url']})\n\n*{media.LABEL}*\n"
+             if r.get("url") else "")
+    note = (f"Review the image before approving: {r['url']}. It is attached to the material only if you approve."
+            if r.get("url") else "Check the image request (what to draw, and what it must not contain) before approving.")
+    return {"status": r["status"], "service": images.CONNECTOR, "label": media.LABEL, "prompt": r["prompt"],
+            "review_note": note,
+            "negative_prompt": images.NEGATIVE, "alt_text": desc["alt_text"], "url": r.get("url"),
+            "reason": r.get("reason"), "record": record, "asset_block": asset,
+            "text": f"image request: {r['status']}"}

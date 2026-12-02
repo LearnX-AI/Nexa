@@ -1,0 +1,35 @@
+{
+  "policy_version": "nexa.agent-policy/1.0",
+  "agent": "nexa-content-media",
+  "owner": "NEXA AI engineering (Yasaru)",
+  "rationale": "Content & Media (NEXA-M4-007): learner and teacher-only curriculum (never restricted material) through curriculum_map and knowledge_answer; screening, diagrams and image requests through content_media; documents through teaching_document. No learner records, no memory, no delegation, no writes: nothing is stored or added to the curriculum.",
+  "read": {
+    "knowledge_classes": [
+      "learner",
+      "teacher_only"
+    ]
+  },
+  "write": [],
+  "invoke": {
+    "curriculum_map": [
+      "curriculum.learner",
+      "curriculum.teacher"
+    ],
+    "knowledge_answer": [
+      "curriculum.learner",
+      "curriculum.teacher"
+    ],
+    "content_media": [
+      "render"
+    ],
+    "teaching_document": [
+      "render"
+    ]
+  },
+  "delegate": [],
+  "accept_delegation": false,
+  "tenancy": "user_school",
+  "sensitive": {
+    "redact_personal_data": true
+  }
+}

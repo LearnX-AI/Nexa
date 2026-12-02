@@ -1,0 +1,86 @@
+{
+  "tool_version": "nexa.tool/1.0",
+  "id": "content_media",
+  "name": "NEXA Media Service",
+  "version": "1.0.0",
+  "owner": "NEXA AI engineering (Yasaru)",
+  "description": "Content and media for teachers (NEXA-M4-007). screen: checks a request or a generated text for school safety and age appropriateness. diagram: draws a labelled SVG (flow, cycle, concept map, number line, bar chart, table, function graph) from a structured spec, with no model. image: sends a screened request to an approved image service only, or keeps it as a media request. Every asset is labelled as generated media with its provenance. Stores nothing.",
+  "state": "active",
+  "input_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "kind"
+    ],
+    "properties": {
+      "kind": {
+        "type": "string",
+        "enum": [
+          "screen",
+          "diagram",
+          "image"
+        ]
+      },
+      "text": {
+        "type": "string",
+        "maxLength": 40000
+      },
+      "spec": {
+        "type": "string",
+        "maxLength": 6000
+      },
+      "grade": {
+        "type": "string",
+        "maxLength": 40
+      },
+      "topic": {
+        "type": "string",
+        "maxLength": 300
+      },
+      "run_id": {
+        "type": "string",
+        "maxLength": 200
+      },
+      "task": {
+        "type": "string",
+        "maxLength": 40
+      }
+    }
+  },
+  "permission": "model.invoke",
+  "scopes": {
+    "render": {
+      "description": "Screen, draw and request media; reads and writes no data.",
+      "roles": [
+        "teacher",
+        "school_admin",
+        "ai_engineer",
+        "admin",
+        "platform_admin"
+      ]
+    }
+  },
+  "default_scopes": [
+    "render"
+  ],
+  "allowed_agents": {
+    "nexa-content-media": [
+      "render"
+    ]
+  },
+  "timeout_s": 30,
+  "rate_limit": {
+    "per_user_per_minute": 30,
+    "per_tool_per_minute": 600
+  },
+  "max_output_bytes": 131072,
+  "side_effects": "read",
+  "data": {
+    "returns": "public",
+    "leaves_nexa": false
+  },
+  "implementation": {
+    "kind": "builtin",
+    "handler": "content_media"
+  }
+}
