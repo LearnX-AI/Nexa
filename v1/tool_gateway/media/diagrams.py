@@ -21,13 +21,16 @@ from typing import Any
 W = 720
 INK, LINE, FILL, ACCENT, MUTED = "#1f2933", "#52606d", "#eef2f7", "#2f6f9f", "#7b8794"
 MAX_LABEL = 80
-TYPES = ("flow", "cycle", "concept_map", "number_line", "bar_chart", "table", "function_graph")
+TYPES = ("flow", "cycle", "concept_map", "number_line", "bar_chart", "table", "function_graph", "genetic_cross")
+MARK = re.compile(r"\[\s*(S\d+)\s*\]|\bS(\d+)\b")
 ALIASES = {"process": "flow", "flowchart": "flow", "sequence": "flow", "steps": "flow", "timeline": "flow",
            "life_cycle": "cycle", "lifecycle": "cycle", "cycle_diagram": "cycle",
            "mind_map": "concept_map", "concept": "concept_map", "spider": "concept_map", "web": "concept_map",
            "numberline": "number_line", "bar": "bar_chart", "chart": "bar_chart", "column_chart": "bar_chart",
            "graph": "function_graph", "function": "function_graph", "plot": "function_graph", "line_graph":
-           "function_graph", "grid": "table"}
+           "function_graph", "grid": "table",
+           "cross": "genetic_cross", "punnett": "genetic_cross", "punnett_square": "genetic_cross",
+           "monohybrid_cross": "genetic_cross", "dihybrid_cross": "genetic_cross", "genetics": "genetic_cross"}
 
 
 class DiagramError(Exception):
@@ -61,17 +64,50 @@ def _list(spec: dict, *keys: str) -> list:
     return []
 
 
+BRACKET = re.compile(r"\[\s*S(\d+)\s*\]")
+
+
+def _marks(text: Any, bare: bool = True) -> list[str]:
+    """Source markers in a value: "[S2]" anywhere; a bare "S2" only in a source field."""
+    if isinstance(text, list):
+        return [m for x in text for m in _marks(x, bare)]
+    rx = MARK if bare else BRACKET
+    return ["S" + next(g for g in reversed(m) if g).lstrip("S") if isinstance(m, tuple) else "S" + m
+            for m in rx.findall(str(text or ""))]
+
+
+def _src(x: Any) -> tuple[Any, list[str]]:
+    """An element and its source markers: "Label [S2]" or {"label": .., "source": "S2"}."""
+    if isinstance(x, dict):
+        marks = _marks(x.get("source") or x.get("sources") or x.get("ref") or "")
+        lab = x.get("label") or x.get("name") or x.get("text") or x.get("value")
+        if isinstance(lab, str):
+            marks += _marks(lab, bare=False)
+            lab = re.sub(r"\s*\[\s*S\d+\s*\]", "", lab)
+        return ({**x, "label": lab} if "value" in x and not isinstance(lab, str) else lab), marks
+    if isinstance(x, str):
+        return re.sub(r"\s*\[\s*S\d+\s*\]", "", x).strip(), _marks(x, bare=False)
+    return x, []
+
+
 def spec_from_text(text: str) -> dict:
-    """The agent's reply as a spec: the first JSON object in it."""
+    """The agent's reply as a spec: the FIRST JSON object in it (a corrected
+    spec, when there is one, comes before the original)."""
     if isinstance(text, dict):
         return text
-    m = re.search(r"\{.*\}", text or "", re.S)
-    if not m:
+    i = (text or "").find("{")
+    if i < 0:
         raise DiagramError("the reply has no diagram spec (a JSON object)")
     try:
-        d = json.loads(m.group(0))
+        d, _ = json.JSONDecoder().raw_decode(text[i:])
     except json.JSONDecodeError:
-        raise DiagramError("the diagram spec is not valid JSON") from None
+        m = re.search(r"\{.*\}", text[i:], re.S)
+        try:
+            d = json.loads(m.group(0)) if m else None
+        except json.JSONDecodeError:
+            d = None
+        if d is None:
+            raise DiagramError("the diagram spec is not valid JSON") from None
     if not isinstance(d, dict):
         raise DiagramError("the diagram spec is not an object")
     return d
@@ -86,20 +122,24 @@ def normalise(spec: dict) -> dict:
         raise DiagramError(f"NEXA does not draw '{t or 'that'}' diagrams; it draws: {', '.join(TYPES)}")
     out: dict[str, Any] = {"type": t, "title": _label(s.get("title") or s.get("centre") or s.get("center")
                                                       or s.get("topic") or "Diagram", "title"),
-                           "caption": str(s.get("caption") or "").strip()[:300],
-                           "alt_text": str(s.get("alt_text") or s.get("alt") or s.get("description") or "").strip()[:500]}
+                           "caption": re.sub(r"\s*\[\s*S\d+\s*\]", "", str(s.get("caption") or "")).strip()[:300],
+                           "alt_text": str(s.get("alt_text") or s.get("alt") or s.get("description") or "").strip()[:500],
+                           "concept": re.sub(r"\s*\[\s*S\d+\s*\]", "", str(s.get("concept") or "")).strip()[:120],
+                           "source": sorted(set(_marks(s.get("source") or s.get("sources") or ""))),
+                           "element_sources": []}
     if t in ("flow", "cycle"):
-        items = _list(s, "steps", "stages", "items", "nodes", "events", "labels")
-        items = [_label(x.get("label") or x.get("name") or x.get("text")) if isinstance(x, dict) else _label(x)
-                 for x in items]
+        items = [_src(x) for x in _list(s, "steps", "stages", "items", "nodes", "events", "labels")]
+        out["element_sources"] = [m for _, m in items]
+        items = [_label(x) for x, _ in items]
         if not 2 <= len(items) <= 10:
             raise DiagramError(f"a {t} diagram has 2 to 10 steps, not {len(items)}")
         out["steps"] = items
     elif t == "concept_map":
-        out["centre"] = _label(s.get("centre") or s.get("center") or s.get("central") or s.get("topic")
-                               or s.get("title"), "centre")
-        br = _list(s, "branches", "ideas", "nodes", "items", "labels")
-        br = [_label(x.get("label") or x.get("name")) if isinstance(x, dict) else _label(x) for x in br]
+        out["centre"] = _label(_src(s.get("centre") or s.get("center") or s.get("central") or s.get("topic")
+                                    or s.get("title"))[0], "centre")
+        br = [_src(x) for x in _list(s, "branches", "ideas", "nodes", "items", "labels")]
+        out["element_sources"] = [m for _, m in br]
+        br = [_label(x) for x, _ in br]
         if not 2 <= len(br) <= 8:
             raise DiagramError(f"a concept map has 2 to 8 branches, not {len(br)}")
         out["branches"] = br
@@ -112,7 +152,9 @@ def normalise(spec: dict) -> dict:
         for p in _list(s, "points", "marks", "values"):
             if isinstance(p, dict):
                 v = _num(p.get("value", p.get("x")), "point")
-                lab = str(p.get("label") or "").strip()[:30]
+                lab, mk = _src({"label": str(p.get("label") or ""), "source": p.get("source")})
+                out["element_sources"].append(mk)
+                lab = str(lab or "").strip()[:30]
             else:
                 v, lab = _num(p, "point"), ""
             if not lo <= v <= hi:
@@ -129,6 +171,10 @@ def normalise(spec: dict) -> dict:
             values = [d.get("value") for d in data]
         if not labels or len(labels) != len(values) or not 2 <= len(labels) <= 12:
             raise DiagramError("a bar chart needs 2 to 12 labels, each with a value")
+        srcs = s.get("label_sources") or [None] * len(labels)
+        labels = [_src(x) for x in labels]
+        out["element_sources"] = [m + _marks(srcs[i] if i < len(srcs) else "") for i, (_, m) in enumerate(labels)]
+        labels = [x for x, _ in labels]
         vals = [_num(v, "value") for v in values]
         if min(vals) < 0:
             raise DiagramError("bar values are not negative")
@@ -139,8 +185,14 @@ def normalise(spec: dict) -> dict:
         rows = _list(s, "rows", "data")
         if not 1 <= len(cols) <= 5 or not 1 <= len(rows) <= 10:
             raise DiagramError("a table has 1 to 5 columns and 1 to 10 rows")
-        rows = [[str(c)[:40] for c in (r if isinstance(r, list) else list(r.values()) if isinstance(r, dict) else [r])]
-                for r in rows]
+        rs, row_src = [], []
+        for r in rows:
+            extra = _marks(r.get("source") or "") if isinstance(r, dict) else []
+            cells = r if isinstance(r, list) else ([v for k, v in r.items() if k != "source"] if isinstance(r, dict) else [r])
+            cells = [_src(str(c)) for c in cells]
+            row_src.append(extra + [m for _, ms in cells for m in ms])
+            rs.append([str(c)[:40] for c, _ in cells])
+        rows, out["element_sources"] = rs, row_src
         if any(len(r) != len(cols) for r in rows):
             raise DiagramError("every table row has one cell per column")
         cols = [str(c if c is not None else "").strip()[:40] for c in cols]
@@ -157,6 +209,13 @@ def normalise(spec: dict) -> dict:
             raise DiagramError("a function graph needs x_min < x_max")
         out.update({"expression": e[:80], "x_min": lo, "x_max": hi,
                     "x_label": str(s.get("x_label") or "x")[:20], "y_label": str(s.get("y_label") or "y")[:20]})
+    elif t == "genetic_cross":
+        from .genetics import CrossError, compute
+        try:
+            c = compute(s)
+        except CrossError as exc:
+            raise DiagramError(str(exc)) from None
+        out.update({"cross": c})
     if not out["alt_text"]:
         out["alt_text"] = _alt(out)
     return out
@@ -164,6 +223,9 @@ def normalise(spec: dict) -> dict:
 
 def _alt(s: dict) -> str:
     t = s["type"]
+    if t == "genetic_cross":
+        from .genetics import summary
+        return f"A genetic cross computed by NEXA, {s['title']}: " + "; ".join(summary(s["cross"])) + "."
     if t in ("flow", "cycle"):
         return f"A {'cycle' if t == 'cycle' else 'flow'} diagram, {s['title']}: " + " → ".join(s["steps"]) + (
             " → back to the start." if t == "cycle" else ".")
@@ -418,16 +480,97 @@ def _graph(s: dict) -> tuple[str, int]:
     return "".join(out), bottom + 70
 
 
+def _cross(s: dict) -> tuple[str, int]:
+    from .genetics import ratio_text
+    out, y = [], 76
+    names = ["P", "F1"]
+    for i, x in enumerate(s["cross"]["crosses"]):
+        gen = names[i] if i < 2 else f"F{i}"
+        off = "F1" if gen == "P" else "F2"
+        head = "P" if gen == "P" else "F1 self-cross"
+        out.append(_text(W / 2, y, f"{head}: {x['parents'][0]} ({x['parent_phenotypes'][0]}) × {x['parents'][1]} "
+                                   f"({x['parent_phenotypes'][1]})", 15, weight="bold", width=90, lines=1))
+        y += 26
+        out.append(_text(W / 2, y, f"Gametes: {', '.join(x['gametes'][0])}  and  {', '.join(x['gametes'][1])}", 13,
+                         width=90, lines=1))
+        y += 22
+        rows, cols = x["gametes"][0], x["gametes"][1]
+        cw, ch = (72 if len(cols) > 2 else 90), 30
+        gx = (W - cw * (len(cols) + 1)) / 2
+        for r in range(len(rows) + 1):
+            for c in range(len(cols) + 1):
+                if r == 0 and c == 0:
+                    continue
+                fill = "#d9e8f5" if r == 0 or c == 0 else "#ffffff"
+                out.append(f"<rect x='{gx + c * cw:.0f}' y='{y + r * ch:.0f}' width='{cw}' height='{ch}' "
+                           f"style='fill:{fill};stroke:{LINE}'/>")
+                val = cols[c - 1] if r == 0 else rows[r - 1] if c == 0 else x["grid"][r - 1][c - 1]
+                out.append(_text(gx + c * cw + cw / 2, y + r * ch + ch / 2, val, 13,
+                                 weight="bold" if r == 0 or c == 0 else "normal", width=12, lines=1))
+        y += (len(rows) + 1) * ch + 22
+        if x["uniform"]:
+            out.append(_text(W / 2, y, f"{off}: all {x['genotypes'][0][0]} ({x['phenotypes'][0][0]})", 14,
+                             color=ACCENT, weight="bold", width=90, lines=1))
+            y += 30
+        else:
+            out.append(_text(W / 2, y, f"{off} genotypes: {ratio_text(x['genotypes'])}", 13, color=ACCENT,
+                             width=110, lines=2))
+            y += 24 if len(x["genotypes"]) <= 4 else 40
+            out.append(_text(W / 2, y, f"{off} phenotypes: {ratio_text(x['phenotypes'])}", 14, color=ACCENT,
+                             weight="bold", width=90, lines=2))
+            y += 32
+    out.append(_text(W / 2, y + 4, "Computed by NEXA from the parents' genotypes (complete dominance; "
+                                   "genes on different chromosomes).", 11, color=MUTED, width=110, lines=1))
+    return "".join(out), y + 24
+
+
 DRAW = {"flow": _flow, "cycle": _cycle, "concept_map": _concept, "number_line": _number_line, "bar_chart": _bar,
-        "table": _table, "function_graph": _graph}
+        "table": _table, "function_graph": _graph, "genetic_cross": _cross}
 
 
 MAX_SVG = 7000      # a run keeps each value under 8,000 characters
 
 
-def render(spec: Any, *, label: str, provenance: dict[str, Any]) -> dict[str, Any]:
-    """{"spec", "svg", "digest", "alt_text", "title", "caption"}. Raises DiagramError."""
+# Elements must each cite a source; computed types may cite one source for the whole diagram.
+PER_ELEMENT = ("flow", "cycle", "concept_map", "table")
+WHOLE_OK = ("bar_chart", "number_line", "function_graph", "genetic_cross")
+
+
+def check_sources(s: dict, allowed: set[str]) -> list[tuple[str, list[str]]]:
+    """Every element names the curriculum passage it comes from, and only
+    passages the curriculum answer has; the diagram names its one concept.
+    Returns (element, markers) rows."""
+    elements = {"flow": s.get("steps"), "cycle": s.get("steps"), "concept_map": s.get("branches"),
+                "table": [" | ".join(r) for r in s.get("rows", [])], "bar_chart": s.get("labels"),
+                "number_line": [f"{p['value']:g}" + (f" ({p['label']})" if p["label"] else "") for p in s.get("points", [])],
+                "function_graph": [f"y = {s.get('expression')}"],
+                "genetic_cross": ["the traits and their dominance"]}[s["type"]] or []
+    srcs = list(s.get("element_sources") or []) + [[]] * len(elements)
+    rows = []
+    for i, el in enumerate(elements):
+        mk = sorted(set(srcs[i])) if i < len(srcs) else []
+        if not mk and s["type"] in WHOLE_OK:
+            mk = s["source"]
+        if not mk:
+            raise DiagramError(f"'{el}' does not say which curriculum passage it comes from: every "
+                               f"{'step' if s['type'] in ('flow', 'cycle') else 'element'} needs a source marker")
+        bad = [m for m in mk if m not in allowed]
+        if bad:
+            raise DiagramError(f"'{el}' cites {', '.join('[' + b + ']' for b in bad)}, which the curriculum answer "
+                               f"does not have (it has {', '.join('[' + a + ']' for a in sorted(allowed)) or 'none'})")
+        rows.append((el, mk))
+    if not s.get("concept"):
+        raise DiagramError("the diagram does not name the one concept it shows")
+    return rows
+
+
+def render(spec: Any, *, label: str, provenance: dict[str, Any], allowed: set[str] | None = None) -> dict[str, Any]:
+    """{"spec", "svg", "digest", "alt_text", "title", "caption", "sourced"}. Raises DiagramError.
+
+    allowed: the source markers the curriculum answer has; when given, every
+    element must cite one of them (check_sources)."""
     s = normalise(spec_from_text(spec) if not isinstance(spec, dict) else spec)
+    sourced = check_sources(s, allowed) if allowed is not None else []
     body, h = DRAW[s["type"]](s)
     h = max(h, 160) + 40
     spec_digest = "sha256:" + hashlib.sha256(json.dumps(s, sort_keys=True).encode()).hexdigest()
@@ -449,4 +592,5 @@ def render(spec: Any, *, label: str, provenance: dict[str, Any]) -> dict[str, An
     if len(svg) > MAX_SVG:
         raise DiagramError("the diagram is too detailed to draw clearly; use fewer steps, rows or labels")
     return {"spec": s, "svg": svg, "digest": "sha256:" + hashlib.sha256(svg.encode()).hexdigest(),
-            "spec_digest": spec_digest, "alt_text": s["alt_text"], "title": s["title"], "caption": s["caption"]}
+            "spec_digest": spec_digest, "alt_text": s["alt_text"], "title": s["title"], "caption": s["caption"],
+            "sourced": sourced}

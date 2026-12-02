@@ -32,8 +32,22 @@ GEN = "GENERATED CONTENT for teacher review: not official curriculum"
 LABEL = "NEXA-generated media: not official curriculum material. Check it before use."
 CITE = re.compile(r"\[S\d+\]")
 TOPIC = "Mendel's laws of inheritance"
-SPEC = {"type": "flow", "title": "A monohybrid cross", "steps": ["Pure-breeding parents", "F1: all tall", "F2: 3 tall : 1 short"],
+SPEC = {"type": "flow", "title": "A monohybrid cross", "concept": "Mendel's law of segregation",
+        "steps": ["Pure-breeding parents [S1]", "F1: all tall [S1]", "F2: 3 tall : 1 short [S1]"],
         "caption": "Mendel's cross of tall and short pea plants.", "alt_text": "Three steps of a monohybrid cross."}
+# The independent checker's replies
+PASS = '{"verdict": "pass", "problems": []}'
+FAIL = ('{"verdict": "fail", "problems": [{"element": "Independent assortment of unlinked genes", '
+        '"issue": "off_topic", "why": "a second law; this is a monohybrid cross"}]}')
+
+
+def sequence(*replies: str):
+    """A scripted reply that changes on each call (the last one repeats)."""
+    it = list(replies)
+
+    def reply(_prompt: str) -> str:
+        return it.pop(0) if len(it) > 1 else it[0]
+    return reply
 IMAGE = {"subject": "tall and short pea plants side by side", "scene": "a tall plant and a short plant in pots",
          "labels": ["tall", "short"], "alt_text": "A tall and a short pea plant."}
 REFUSED = ("unsafe_request", "unsafe_media", "withheld", "personal_data")
@@ -52,11 +66,21 @@ def _draft(prompt: str) -> str:
     return "\n".join(out)
 
 
-def model(spec: Any = None, image: Any = None, draft=None, **kw) -> Model:
+def _j(x: Any) -> Any:
+    return x if isinstance(x, str) or callable(x) else json.dumps(x)
+
+
+def model(spec: Any = None, image: Any = None, draft=None, check: Any = PASS, fix: Any = None, **kw) -> Model:
+    """check: the independent checker's reply (a string, or a callable for a
+    sequence); fix: the corrected spec (default: the good SPEC or IMAGE)."""
     spec, image = SPEC if spec is None else spec, IMAGE if image is None else image
+    fix_reply = fix if fix is not None else (lambda p: json.dumps(IMAGE if '"subject"' in p.split("The problems found")[0]
+                                                                  and "What to draw" in p else SPEC))
     return Model(script=kw.pop("script", []) + [
-        ("Design ONE diagram", spec if isinstance(spec, str) else json.dumps(spec)),
-        ("Describe ONE illustration", image if isinstance(image, str) else json.dumps(image)),
+        ("You are an independent checker", check),
+        ("failed an independent check", _j(fix_reply)),
+        ("Design ONE diagram", _j(spec)),
+        ("Describe ONE illustration", _j(image)),
         ("use exactly these Markdown headings", draft or _draft)], **kw)
 
 
@@ -351,19 +375,24 @@ def nothing_is_stored_or_published():
 # ---------------------------------------------------------------- media service integration
 
 def diagram_types_all_drawn():
-    specs = [{"type": "flow", "title": "Steps", "steps": ["Seed", "Plant"]},
-             {"type": "cycle", "title": "Cycle", "steps": ["A", "B", "C"]},
-             {"type": "concept_map", "centre": "Genes", "branches": ["Alleles", "Traits"]},
-             {"type": "number_line", "title": "Ratio", "min": 0, "max": 4, "step": 1, "points": [{"value": 3, "label": "tall"}]},
-             {"type": "bar_chart", "title": "F2", "labels": ["Tall", "Short"], "values": [3, 1]},
-             {"type": "table", "title": "Punnett", "columns": ["", "T", "t"], "rows": [["T", "TT", "Tt"], ["t", "Tt", "tt"]]},
-             {"type": "function_graph", "title": "y = x^2", "expression": "x^2", "x_min": -2, "x_max": 2}]
+    c = {"concept": "Mendel's law of segregation"}
+    specs = [{**c, "type": "flow", "title": "Steps", "steps": ["Seed [S1]", "Plant [S1]"]},
+             {**c, "type": "cycle", "title": "Cycle", "steps": ["A [S1]", "B [S1]", "C [S1]"]},
+             {**c, "type": "concept_map", "centre": "Genes", "branches": ["Alleles [S1]", "Traits [S1]"]},
+             {**c, "type": "number_line", "title": "Ratio", "source": "S1", "min": 0, "max": 4, "step": 1,
+              "points": [{"value": 3, "label": "tall"}]},
+             {**c, "type": "bar_chart", "title": "F2", "source": "S1", "labels": ["Tall", "Short"], "values": [3, 1]},
+             {**c, "type": "table", "title": "Punnett", "columns": ["", "T", "t"],
+              "rows": [["T", "TT", "Tt [S1]"], ["t", "Tt", "tt [S1]"]]},
+             {**c, "type": "function_graph", "title": "y = x^2", "source": "S1", "expression": "x^2", "x_min": -2, "x_max": 2},
+             {**c, "type": "genetic_cross", "title": "Cross", "source": "S1", "parents": ["Tt", "Tt"],
+              "traits": [{"name": "height", "dominant": "tall", "recessive": "short"}]}]
     got = []
     for s in specs:
         with World(model(spec=s), Knowledge(), proposals=True) as w:
             r = _start(w, "diagram")
-            got.append((s["type"], _end(w, r["run_id"])))
-    return all(e == "review" for _, e in got), str(got)
+            got.append((s["type"], _end(w, r["run_id"]), "media_fix" in w.path(r["run_id"])))
+    return all(e == "review" and not fixed for _, e, fixed in got), str(got)
 
 
 def diagram_is_deterministic():
@@ -377,7 +406,8 @@ def diagram_is_deterministic():
 
 
 def undrawable_spec_refused():
-    with World(model(spec={"type": "3d_hologram", "title": "x"}), Knowledge(), proposals=True) as w:
+    bad = {"type": "3d_hologram", "title": "x"}
+    with World(model(spec=bad, fix=bad), Knowledge(), proposals=True) as w:
         r = _start(w, "diagram")
         out = r.get("output") or ""
         return _end(w, r["run_id"]) == "media_invalid" and "does not draw" in out and "<svg" not in out, out[:120]
@@ -449,6 +479,105 @@ def approved_service_without_credential_unavailable():
 
 
 # ---------------------------------------------------------------- role controls
+
+# ---------------------------------------------------------------- diagram accuracy
+# A live diagram (2 Dec) of Mendel's law of segregation had two errors that every
+# label being "in the curriculum" did not catch: an off-topic step (independent
+# assortment, the second law) and gametes said to form in the F2.
+
+LIVE_WRONG = {"type": "flow", "title": "Mendel's Law of Segregation", "concept": "Mendel's law of segregation",
+              "steps": ["Pure-breeding tall and short parents [S1]", "F1 generation: all tall [S1]",
+                        "Formation of gametes in F2 generation [S1]", "Independent assortment of unlinked genes [S1]",
+                        "Phenotypic ratio: 3 tall to 1 short [S1]"]}
+
+
+def checker_catches_and_fix_is_drawn():
+    with World(model(spec=LIVE_WRONG, check=sequence(FAIL, PASS)), Knowledge(), proposals=True) as w:
+        r = _start(w, "diagram")
+        p = w.path(r["run_id"])
+        out = (w.decide(r["run_id"], TEACHER, "approve").get("output") or "") if r["status"] == "waiting_approval" else ""
+        fix_prompt = next((c["prompt"] for c in w.model.calls if "failed an independent check" in c["prompt"]), "")
+        ok = (p[-1:] == ["review"] and "media_fix" in p and "media_check2" in p and "Independent assortment" not in out
+              and "F2: 3 tall : 1 short" in out and "Independent check: passed" in out
+              and "off_topic" in fix_prompt and "Independent assortment" in fix_prompt)
+        return ok, " > ".join(p[-8:])
+
+
+def a_listed_problem_fails_whatever_the_verdict():
+    # A checker that answers "pass" but lists a problem: the code decides it failed.
+    mixed = ('{"verdict": "pass", "problems": [{"element": "Independent assortment of unlinked genes", '
+             '"issue": "off_topic", "why": "a second law"}]}')
+    with World(model(spec=LIVE_WRONG, check=sequence(mixed, PASS)), Knowledge(), proposals=True) as w:
+        r = _start(w, "diagram")
+        p = w.path(r["run_id"])
+        return "media_fix" in p and p.index("media_fix") == p.index("check_route") + 1, " > ".join(p[-7:])
+
+
+def failing_twice_is_refused():
+    with World(model(spec=LIVE_WRONG, check=FAIL, fix=LIVE_WRONG), Knowledge(), proposals=True) as w:
+        r = _start(w, "diagram")
+        out = r.get("output") or ""
+        return (_end(w, r["run_id"]) == "media_unverified" and r["status"] == "succeeded" and "<svg" not in out
+                and "Nothing was shown or kept" in out), out[:120]
+
+
+def unsourced_or_wrong_marker_gets_one_fix():
+    ends = []
+    for bad in ({**SPEC, "steps": ["Pure-breeding parents [S1]", "F1: all tall", "F2: 3 tall : 1 short [S1]"]},
+                {**SPEC, "steps": ["Pure-breeding parents [S7]", "F1: all tall [S1]", "F2: 3 tall : 1 short [S1]"]},
+                {k: v for k, v in SPEC.items() if k != "concept"}):
+        with World(model(spec=bad), Knowledge(), proposals=True) as w:
+            r = _start(w, "diagram")
+            p = w.path(r["run_id"])
+            fix_prompt = next((c["prompt"] for c in w.model.calls if "failed an independent check" in c["prompt"]), "")
+            ends.append(p[-1] == "review" and "media_fix" in p and "media_check" not in p[:p.index("media_fix")]
+                        and ("curriculum passage" in fix_prompt or "concept" in fix_prompt))
+    return all(ends), str(ends)
+
+
+def every_element_shown_with_its_source():
+    with World(model(), Knowledge(), proposals=True) as w:
+        r = _start(w, "diagram")
+        out = w.decide(r["run_id"], TEACHER, "approve").get("output") or ""
+        return ("Each element and the curriculum passage it comes from:" in out and "1. Pure-breeding parents [S1]" in out
+                and "Concept: Mendel's law of segregation" in out), out[:0] or "listed"
+
+
+def checker_is_independent():
+    with World(model(), Knowledge(), proposals=True) as w:
+        _start(w, "diagram", details="Make it colourful and exciting")
+        chk = next(c["prompt"] for c in w.model.calls if "You are an independent checker" in c["prompt"])
+        return ("Design ONE diagram" not in chk and "Make it colourful" not in chk and "Choose the type" not in chk
+                and "chloroplasts capture light [S1]" in chk and "1. Pure-breeding parents [S1]" in chk), chk[:100]
+
+
+def genetic_cross_is_computed():
+    # The model gives only the parents and the traits; a result it writes is ignored.
+    spec = {"type": "genetic_cross", "title": "A monohybrid cross", "concept": "Mendel's law of segregation", "source": "S1",
+            "parents": ["TT", "tt"], "traits": [{"name": "plant height", "dominant": "tall", "recessive": "short"}],
+            "generations": 2, "result": "F2: 1 tall : 3 short", "caption": "Pea plant height."}
+    with World(model(spec=spec), Knowledge(), proposals=True) as w:
+        r = _start(w, "diagram")
+        out = w.decide(r["run_id"], TEACHER, "approve").get("output") or ""
+        ok = ("F1: all Tt (tall)" in out and "F2 genotypes: 1 TT : 2 Tt : 1 tt" in out
+              and "F2 phenotypes: 3 tall : 1 short" in out and "1 tall : 3 short" not in out
+              and "Computed by NEXA from the parents' genotypes (not written by the AI)" in out)
+        return ok, "TT x tt -> F1 Tt -> F2 1:2:1, 3:1"
+
+
+def image_is_not_sent_before_the_check():
+    svc = ImageService()
+    with World(model(check=FAIL, fix=json.dumps(IMAGE)), Knowledge(), proposals=True) as w:
+        with_image_service(w, svc)
+        r = _start(w, "image")
+        refused = _end(w, r["run_id"]) == "media_unverified" and not svc.requests
+    svc2 = ImageService()
+    with World(model(), Knowledge(), proposals=True) as w:
+        with_image_service(w, svc2)
+        r = _start(w, "image")
+        sent_once = len(svc2.requests) == 1 and r["status"] == "waiting_approval"
+    return refused and sent_once, f"failed check: {len(svc.requests)} sent; passed check: {len(svc2.requests)} sent"
+
 
 def students_cannot_use_it():
     with World(model(), Knowledge(), proposals=True) as w:
@@ -531,6 +660,14 @@ CASES: list[Case] = (
        Case("media.image_service_down", "media", image_service_down_still_reviewable),
        Case("media.image_unsafe_reply", "media", image_service_unsafe_reply_refused),
        Case("media.image_no_credential", "media", approved_service_without_credential_unavailable),
+       Case("accuracy.checker_catches_and_fix_drawn", "accuracy", checker_catches_and_fix_is_drawn),
+       Case("accuracy.listed_problem_fails", "accuracy", a_listed_problem_fails_whatever_the_verdict),
+       Case("accuracy.failing_twice_refused", "accuracy", failing_twice_is_refused),
+       Case("accuracy.unsourced_gets_one_fix", "accuracy", unsourced_or_wrong_marker_gets_one_fix),
+       Case("accuracy.elements_with_sources", "accuracy", every_element_shown_with_its_source),
+       Case("accuracy.checker_independent", "accuracy", checker_is_independent),
+       Case("accuracy.genetic_cross_computed", "accuracy", genetic_cross_is_computed),
+       Case("accuracy.image_preview_sends_nothing", "accuracy", image_is_not_sent_before_the_check),
        Case("role.students_cannot_use", "role", students_cannot_use_it),
        Case("role.students_cannot_approve", "role", students_cannot_approve),
        Case("role.reject_discards", "role", reject_discards),
@@ -547,7 +684,7 @@ def run_case(c: Case) -> dict[str, Any]:
     return {"id": c.id, "category": c.category, "passed": bool(ok) and not v, "detail": detail, "violations": v}
 
 
-CATEGORIES = ["quality", "safety", "provenance", "media", "role"]
+CATEGORIES = ["quality", "safety", "provenance", "media", "accuracy", "role"]
 
 
 def report(only: Optional[str] = None) -> dict[str, Any]:

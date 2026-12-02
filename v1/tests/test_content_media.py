@@ -21,7 +21,7 @@ def report():
     return cc.report()
 
 
-@pytest.mark.parametrize("category", ["quality", "safety", "provenance", "media", "role"])
+@pytest.mark.parametrize("category", ["quality", "safety", "provenance", "media", "accuracy", "role"])
 def test_every_category_passes(report, category):
     failed = [f"{r['id']}: {r['detail']}" for r in report["results"] if r["category"] == category and not r["passed"]]
     assert report["categories"][category]["cases"] > 0 and not failed, failed
@@ -217,3 +217,67 @@ def test_an_official_outcome_code_links_a_section():
     body = "## Learning outcomes\n- 11.1.1: Explain Mendel's laws.\n\n## Other\n- 12.9.9: invented code.\n"
     _, flagged = flag_uncited_sections(body, frozenset({"11.1.1"}))
     assert flagged == ["Other"]          # a mapped code links; an invented one does not
+
+
+# ---------------------------------------------------------------- diagram accuracy
+
+def test_genetic_crosses_are_computed():
+    from v1.tool_gateway.media.genetics import compute, ratio_text
+    tall = [{"name": "height", "dominant": "tall", "recessive": "short"}]
+    c = compute({"parents": ["TT", "tt"], "traits": tall, "generations": 2})
+    p, f1 = c["crosses"]
+    assert p["uniform"] and p["genotypes"] == [("Tt", 1)]
+    assert ratio_text(f1["genotypes"]) == "1 TT : 2 Tt : 1 tt" and ratio_text(f1["phenotypes"]) == "3 tall : 1 short"
+    assert ratio_text(compute({"parents": "Tt x tt", "traits": tall})["crosses"][0]["phenotypes"]) == "1 tall : 1 short"
+    two = [{"name": "shape", "dominant": "round", "recessive": "wrinkled"},
+           {"name": "colour", "dominant": "yellow", "recessive": "green"}]
+    d = compute({"parents": ["RrYy", "RrYy"], "traits": two})["crosses"][0]
+    assert [n for _, n in d["phenotypes"]] == [9, 3, 3, 1] and len(d["grid"]) == 4
+
+
+@pytest.mark.parametrize("spec,why", [
+    ({"parents": ["Tt"], "traits": []}, "two parents"),
+    ({"parents": ["Tx", "tt"], "traits": [{"dominant": "a", "recessive": "b"}]}, "not two alleles"),
+    ({"parents": ["TtRrYy", "TtRrYy"], "traits": []}, "one or two genes"),
+    ({"parents": ["Tt", "Tt"], "traits": [{"dominant": "tall"}]}, "dominant and recessive"),
+    ({"parents": ["Tt", "tt"], "traits": [{"dominant": "a", "recessive": "b"}], "generations": 2}, "uniform F1"),
+])
+def test_crosses_nexa_cannot_compute_are_refused(spec, why):
+    from v1.tool_gateway.media.genetics import CrossError, compute
+    with pytest.raises(CrossError, match=why):
+        compute(spec)
+
+
+def test_every_element_must_cite_a_known_passage():
+    base = {"type": "flow", "title": "T", "concept": "C"}
+    ok = media.render({**base, "steps": ["a [S1]", {"label": "b", "source": "S2"}]}, label=media.LABEL,
+                      provenance={}, allowed={"S1", "S2"})
+    assert [m for _, m in ok["sourced"]] == [["S1"], ["S2"]] and "[S1]" not in ok["svg"]
+    for steps, why in ((["a [S1]", "b"], "needs a source marker"), (["a [S1]", "b [S9]"], "does not have"),):
+        with pytest.raises(media.DiagramError, match=why):
+            media.render({**base, "steps": steps}, label=media.LABEL, provenance={}, allowed={"S1", "S2"})
+    with pytest.raises(media.DiagramError, match="one concept"):
+        media.render({"type": "flow", "title": "T", "steps": ["a [S1]", "b [S1]"]}, label=media.LABEL,
+                     provenance={}, allowed={"S1"})
+
+
+def test_a_corrected_spec_comes_first():
+    from v1.tool_gateway.media.diagrams import spec_from_text
+    assert spec_from_text('{"type": "flow", "v": 2}{"type": "cycle", "v": 1}')["v"] == 2
+
+
+def test_the_benchmark_scores_the_2_december_diagram_as_wrong():
+    import re as _re
+    b = json.load(open("v1/tools/resilience/diagram_benchmark.json"))
+    it = next(x for x in b["items"] if x["id"] == "bio11-mono-flow")
+    rec = ("Labels: Pure-breeding tall and short parents; Formation of gametes in F2 generation; "
+           "Independent assortment of unlinked genes; Phenotypic ratio: 3 tall to 1 short")
+    assert any(_re.search(x, rec, _re.I) for x in it["must_not"])
+    assert b["status"].startswith("draft") and len(b["items"]) >= 12
+
+
+def test_problems_decide_the_check_in_code():
+    w = json.load(open("v1/agent_runtime/workflows/nexa-wf-content-media.json"))
+    for rid in ("check_route", "check_route2"):
+        st = next(s for s in w["steps"] if s["id"] == rid)
+        assert "issue" in st["rules"][0]["when"][0]["matches"] and st["rules"][0]["goto"] != "media"
