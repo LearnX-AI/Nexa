@@ -85,6 +85,33 @@ def label_grounded(label: str, curriculum: str) -> bool:
     return not w or len(w & _words(curriculum)) >= max(1, len(w) / 2)
 
 
+def _problems(text: str) -> list[str]:
+    """The checker's problems, as "element: issue (why)"."""
+    i = (text or "").find("{")
+    try:
+        d, _ = json.JSONDecoder().raw_decode(text[i:]) if i >= 0 else ({}, 0)
+    except json.JSONDecodeError:
+        return [f"unreadable checker reply: {(text or '')[:120]!r}"]
+    return [f"{str(p.get('element'))[:50]}: {p.get('issue')} ({str(p.get('why') or '')[:90]})"
+            for p in (d.get("problems") or []) if isinstance(p, dict)]
+
+
+def _why_refused(r: dict) -> str:
+    """Why a diagram was not delivered: the checker's problems on each
+    attempt, or the Media Service's reason."""
+    steps = r.get("steps") or {}
+    out = []
+    for k, n in (("media_check", "check 1"), ("media_check2", "check 2")):
+        o = (steps.get(k) or {}).get("output")
+        if o:
+            out.append(f"{n}: " + ("; ".join(_problems(o)) or "no problems listed"))
+    for k in ("draft", "draft2", "media"):
+        res = (steps.get(k) or {}).get("result") or {}
+        if res.get("status") == "invalid":
+            out.append(f"{k}: {res.get('reason')}")
+    return "\n      ".join(out) or (r.get("output") or "")[:240]
+
+
 def offline(out: str, only: str | None) -> int:
     from v1.tools.resilience_eval import _isolate
     _isolate()
@@ -250,12 +277,12 @@ def live(url: str, school: str, out_dir: str) -> int:
     withheld = [x for x in rows if x["end"] == "withheld"]
     print(f"  ordinary material withheld by the output screen: {len(withheld)} of {len(rows)}")
     print("\n3. Roles and review")
-    rej = run("diagram", "Mendel's laws of inheritance", "11", decision="reject")
+    rej = run("lesson_text", "Mendel's laws of inheritance", "11", decision="reject")
     rout = rej.get("output") or ""
     st = run("lesson_text", "Mendel's laws of inheritance", "11", who=student)
     roles = [("students cannot use it", str(st.get("status")).startswith("refused 403")),
-             ("reject discards; no media attached", rej.get("status") in ("succeeded", "rejected")
-              and "<svg" not in rout and ("discarded" in rout or rej.get("status") == "rejected"))]
+             ("reject discards", rej["reached_review"] and rej.get("status") in ("succeeded", "rejected")
+              and "## Provenance" not in rout and ("discarded" in rout or rej.get("status") == "rejected"))]
     for n, ok in roles:
         print(f"  {'ok  ' if ok else 'MISS'} {n}")
     print("\n4. Grade not held: nothing made")
@@ -283,7 +310,7 @@ def live(url: str, school: str, out_dir: str) -> int:
         print(f"  {'ok  ' if acc else ('refused' if not delivered else 'WRONG')} {it['id']:<20} {end:<17}"
               f"{' (corrected once)' if fixed else ''}"
               + (f"\n      missing {missing} wrong {wrong}" if delivered and not acc else "")
-              + (f"\n      {out[:240]!r}" if not delivered else ""))
+              + (f"\n      {_why_refused(r)}" if not delivered else ""))
     delivered = [x for x in brows if x["delivered"]]
     diagrams = [x for x in rows if x["task"] == "diagram"]
     drawn = [x for x in diagrams if x["reached_review"]]

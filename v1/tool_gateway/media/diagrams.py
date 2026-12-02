@@ -90,6 +90,15 @@ def _src(x: Any) -> tuple[Any, list[str]]:
     return x, []
 
 
+def _filled(x: Any) -> bool:
+    """A label (or a table row) with some text besides source markers."""
+    if isinstance(x, dict):
+        x = x.get("label") or x.get("name") or x.get("text") or x.get("value") or [v for k, v in x.items() if k != "source"]
+    if isinstance(x, list):
+        return any(_filled(c) for c in x)
+    return bool(re.sub(r"\[\s*S\d+\s*\]|\s", "", str(x if x is not None else "")))
+
+
 def spec_from_text(text: str) -> dict:
     """The agent's reply as a spec: the FIRST JSON object in it (a corrected
     spec, when there is one, comes before the original)."""
@@ -128,7 +137,8 @@ def normalise(spec: dict) -> dict:
                            "source": sorted(set(_marks(s.get("source") or s.get("sources") or ""))),
                            "element_sources": []}
     if t in ("flow", "cycle"):
-        items = [_src(x) for x in _list(s, "steps", "stages", "items", "nodes", "events", "labels")]
+        items = [x for x in (_src(x) for x in _list(s, "steps", "stages", "items", "nodes", "events", "labels"))
+                 if _filled(x[0])]      # an empty box (only a marker) is dropped, not drawn
         out["element_sources"] = [m for _, m in items]
         items = [_label(x) for x, _ in items]
         if not 2 <= len(items) <= 10:
@@ -137,7 +147,7 @@ def normalise(spec: dict) -> dict:
     elif t == "concept_map":
         out["centre"] = _label(_src(s.get("centre") or s.get("center") or s.get("central") or s.get("topic")
                                     or s.get("title"))[0], "centre")
-        br = [_src(x) for x in _list(s, "branches", "ideas", "nodes", "items", "labels")]
+        br = [x for x in (_src(x) for x in _list(s, "branches", "ideas", "nodes", "items", "labels")) if _filled(x[0])]
         out["element_sources"] = [m for _, m in br]
         br = [_label(x) for x, _ in br]
         if not 2 <= len(br) <= 8:
@@ -186,6 +196,7 @@ def normalise(spec: dict) -> dict:
         if not 1 <= len(cols) <= 5 or not 1 <= len(rows) <= 10:
             raise DiagramError("a table has 1 to 5 columns and 1 to 10 rows")
         rs, row_src = [], []
+        rows = [r for r in rows if _filled(r)]
         for r in rows:
             extra = _marks(r.get("source") or "") if isinstance(r, dict) else []
             cells = r if isinstance(r, list) else ([v for k, v in r.items() if k != "source"] if isinstance(r, dict) else [r])

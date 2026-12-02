@@ -224,6 +224,21 @@ All other thresholds are unchanged. A refused diagram is counted separately from
 
 **To go live:** deploy (start with `sudo -v`). Mr. Chandana approves `nexa-content-media` **1.1.0**: the Media Service may now be called up to 5 times per run, for the preview, the correction and the final drawing. Activate it, then run `content_eval --live`.
 
+## Diagram accuracy, live run 1 (2 Dec 2026, workflow 1.3.0)
+
+Nearly every benchmark diagram was refused after the independent check: the safe failure, but not usable.
+
+**The cause:** the curriculum lookup asked one generic question about the topic ("what must students know about …"). It returned a syllabus-level summary, mostly learning outcomes. The checker compared each diagram element with that summary and, correctly, found most specific steps "unsupported". One diagram was also refused for an empty box: a label that was only a source marker.
+
+**Fixes (workflow 1.4.0):**
+
+- The lookup now asks about the teacher's request too, so the diagram and the checker work from the passages that cover it.
+- Empty boxes are dropped, not fatal.
+- The live evaluation prints the checker's problems (element, issue and why) for every refused diagram.
+- The reject test uses a lesson text, because a refused diagram never reaches review.
+
+The checker's strictness is unchanged.
+
 ## How it went live
 
 1. Deploy on the DGX (no new dependencies). Start with `sudo -v`: `deploy.sh` restarts services with `sudo -n`, which is refused once the sudo password has expired.
