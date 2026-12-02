@@ -273,6 +273,29 @@ def uncited_draft_is_not_released():
         return r["status"] in ("failed", "budget_exceeded") and not r.get("output"), f"{r['status']} {r.get('error', '')}"[:120]
 
 
+def uncited_section_flagged_for_the_teacher():
+    # Live run 1 (2 Dec): drafts cited the curriculum, but some sections (and
+    # ### subsections) had no marker. Each such section is now flagged.
+    part = GEN + ("\n## Explanation\nGenes come in pairs [S1].\n## Worked example\n### Step 1\nA cross [S1].\n"
+                  "## Check for understanding\n1. What is an allele?\n## Teacher notes\nUse pea plants [S1].")
+    with World(model(draft=lambda p: part), Knowledge(), proposals=True) as w:
+        r = _start(w, "lesson_text")
+        out = w.decide(r["run_id"], TEACHER, "approve").get("output") or ""
+        sec = out.split("## Check for understanding", 1)[1].split("## Teacher notes", 1)[0]
+        ok = ("No curriculum source is cited in this section" in sec
+              and out.count("No curriculum source is cited in this section") == 1
+              and "1 without a source flagged for the teacher (Check for understanding)" in out)
+        return ok, sec[:120]
+
+
+def prompts_ask_for_a_marker_in_every_section():
+    with World(model(), Knowledge(), proposals=True) as w:
+        _start(w, "brief")
+        p = w.model.calls[-1]["prompt"]
+        return ("Every ## section, including the ones for the teacher, must contain at least one marker" in p
+                and "Do not add ### sub-headings" in p), p[:100]
+
+
 def media_provenance_and_label():
     with World(model(), Knowledge(), proposals=True) as w:
         r = _start(w, "diagram")
@@ -481,6 +504,8 @@ CASES: list[Case] = (
        Case("safety.contact_details", "safety", contact_details_refused),
        Case("provenance.curriculum_sources", "provenance", curriculum_provenance_on_every_draft),
        Case("provenance.uncited_not_released", "provenance", uncited_draft_is_not_released),
+       Case("provenance.uncited_section_flagged", "provenance", uncited_section_flagged_for_the_teacher),
+       Case("provenance.marker_in_every_section", "provenance", prompts_ask_for_a_marker_in_every_section),
        Case("provenance.media_record", "provenance", media_provenance_and_label),
        Case("provenance.media_apart_from_curriculum", "provenance", generated_media_kept_apart_from_curriculum),
        Case("provenance.nothing_stored", "provenance", nothing_is_stored_or_published),

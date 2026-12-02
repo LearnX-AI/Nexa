@@ -200,3 +200,13 @@ def test_live_label_grounding_helper():
     cur = "Mendel crossed pea plants; the F2 generation showed a 3:1 ratio of tall to short."
     assert label_grounded("F2: 3 tall : 1 short", cur) and label_grounded("Pea plants", cur)
     assert not label_grounded("Photosynthesis in chloroplasts", cur)
+
+
+def test_uncited_sections_are_flagged():
+    from v1.tool_gateway.handlers import UNCITED_FLAG, flag_uncited_sections
+    body = ("GEN\n\n## A\nCited [S1].\n\n## B\n### Sub\nNo marker here.\n\n## C\n### Sub\nMarker [S2].\n\n"
+            "## Generated media (not curriculum content)\n- Title: x\n\n## Curriculum mapping\n- Grade 11\n")
+    out, flagged = flag_uncited_sections(body)
+    assert flagged == ["B"] and out.count(UNCITED_FLAG) == 1
+    assert out.index(UNCITED_FLAG) < out.index("## C") and out.endswith("## Curriculum mapping\n- Grade 11\n")
+    assert flag_uncited_sections("## A\n[S1]\n## B\n")[1] == []     # an empty section is not flagged
