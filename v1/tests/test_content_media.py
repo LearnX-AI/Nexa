@@ -281,3 +281,30 @@ def test_problems_decide_the_check_in_code():
     for rid in ("check_route", "check_route2"):
         st = next(s for s in w["steps"] if s["id"] == rid)
         assert "issue" in st["rules"][0]["when"][0]["matches"] and st["rules"][0]["goto"] != "media"
+
+
+# ---------------------------------------------------------------- live run (2 Dec, benchmark): nearly every diagram refused
+
+def test_the_lookup_asks_about_the_teachers_request():
+    # The checker compares each element with the curriculum text: that text must cover what was asked for,
+    # not only a summary of the topic.
+    w = json.load(open("v1/agent_runtime/workflows/nexa-wf-content-media.json"))
+    lookup = next(s for s in w["steps"] if s["id"] == "lookup")
+    assert "{{input.details}}" in lookup["question"] and "{{input.topic}}" in lookup["question"]
+
+
+def test_an_empty_box_is_dropped_not_fatal():
+    r = media.render({"type": "flow", "title": "T", "concept": "C", "steps": ["a [S1]", "[S1]", "  ", "b [S1]"]},
+                     label=media.LABEL, provenance={}, allowed={"S1"})
+    assert r["spec"]["steps"] == ["a", "b"]
+    t = media.render({"type": "table", "title": "T", "concept": "C", "columns": ["x", "y"],
+                      "rows": [["1", "2 [S1]"], ["", "[S1]"]]}, label=media.LABEL, provenance={}, allowed={"S1"})
+    assert len(t["spec"]["rows"]) == 1
+
+
+def test_the_live_eval_prints_the_checkers_reasons():
+    from v1.tools.content_eval import _problems, _why_refused
+    chk = '{"verdict": "fail", "problems": [{"element": "Uracil pairs with adenine", "issue": "contradicted", "why": "DNA has thymine"}]}'
+    assert _problems(chk) == ["Uracil pairs with adenine: contradicted (DNA has thymine)"]
+    r = {"steps": {"media_check": {"output": chk}, "draft2": {"result": {"status": "invalid", "reason": "an empty label"}}}}
+    assert "check 1: Uracil" in _why_refused(r) and "draft2: an empty label" in _why_refused(r)
