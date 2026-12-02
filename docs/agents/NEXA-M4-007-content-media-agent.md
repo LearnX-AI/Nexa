@@ -1,0 +1,119 @@
+# NEXA-M4-007: Content & Media Agent
+
+Status: **implemented; awaiting deployment, approval and the live evaluation
+on the DGX**. Owner: Yasaru.
+
+## What it is
+
+Controlled generation of educational materials for teachers, Grades 7–12. It
+runs on the M3 agent runtime:
+
+- **Workflow:** `nexa-wf-content-media`.
+- **Agent:** `nexa-content-media`.
+  - Serves teachers and school admins only.
+  - Reads learner and teacher-only curriculum, never restricted material.
+  - Runs under the safety policy `nexa.safety.teacher/1` and the Teaching Intelligence Policy profile `planning`.
+- **Media Service:** NEXA's own, inside the Tool Gateway (tool `content_media`).
+
+Its principle: **the model writes from the curriculum; NEXA's Media Service
+screens and makes the media; the teacher decides.**
+
+```
+request ─ contact details ─► refused
+   └► screen (Media Service): unsafe / not Grades 7–12 / real people, brands, photoreal children (images) ─► refused, no model call
+   └► curriculum_map + curriculum lookup (teacher audience) ─ not held / not grounded ─► nothing made
+   └► task
+        lesson_text ─► draft (model, cited)                                  ┐
+        brief       ─► content brief (model, cited)                          │
+        diagram     ─► spec (model, internal) ─► drawn by the Media Service ─┤─► teacher notes (model, cited: checks every label)
+        image       ─► description (model, internal) ─► Media Service:       │
+                         approved image service, or kept as a media request ┘
+   └► teaching_document: sources, mapping, provenance, digest
+   └► screen the whole draft (Media Service) ─ unsuitable ─► withheld, never shown
+   └► teacher review (checkpoint) ─ reject ─► discarded, nothing kept
+                                   └ approve ─► the media asset is attached ─► delivered
+```
+
+**How a client calls it:** `POST /v1/workflows/nexa-wf-content-media/runs` with:
+
+- `task`: `lesson_text`, `diagram`, `image` or `brief`;
+- `topic`;
+- `grade`: 7–12;
+- `details`: the teacher's notes, or `none`.
+
+## The Media Service (`v1/tool_gateway/media/`, tool `content_media` 1.0.0)
+
+| Capability | How |
+|---|---|
+| **Screening** (`kind: screen`) | `safety.py`, deterministic: sexual content, graphic violence, weapon or drug instructions, self-harm methods, hateful content, cheating, personal contact details, and grades outside 7–12. For images, also: real or identifiable people, photorealistic children, brands, logos, copyrighted characters, and imitating a named artist. Curriculum vocabulary passes ("sexual reproduction", "the Second World War", "drug abuse prevention"). |
+| **Diagrams** (`kind: diagram`) | `diagrams.py` draws a labelled SVG from a structured spec, with no model: flow, cycle, concept map, number line, bar chart, table, function graph (via the math engine's whitelisted parser). Deterministic (same spec, same digest). Every label is escaped. Counts and size are bounded so an asset stays under 7,000 characters. Each SVG carries its title, alt text, the visible label *"NEXA-generated media: not official curriculum material. Check it before use."* and a provenance record in `<metadata>` (generator, version, run, grade, topic, spec digest). |
+| **Image requests** (`kind: image`) | `images.py`. NEXA runs no image model. A request goes to an image service only if the `nexa-image-service` connector is **approved** (with `approved_by` recorded), has a URL (`NEXA_IMAGE_SERVICE_URL`) and a key (`NEXA_IMAGE_SERVICE_KEY`). The prompt is built by the service, not the model, in a fixed school-illustration frame with a fixed must-not list. The request is checked for personal data; it is the only data that leaves NEXA. Replies are checked: the link must be http(s), and a revised prompt is screened again. Without an approved service, the screened request is kept as a complete media request for an illustrator or the teacher. **The connector ships unapproved.** |
+| **Protocol for an image service** | `POST /v1/images {prompt, negative_prompt, size, style, request_id, safety: "school"}`. The reply is one of:<br>• `{status: completed, url, id, model, revised_prompt?}`<br>• `{status: queued, id}`<br>• `{status: refused, reason}`<br>Any approved service implements this, directly or behind a small shim. |
+
+## Controls
+
+| Control | How |
+|---|---|
+| **Content safety and age appropriateness** | Three deterministic screens: the request before any model or curriculum call; the media (diagram labels, image description) before anything is drawn or sent; the whole draft before the teacher sees it (failures are withheld). The model writes under the teacher safety policy and the grade band of the Teaching Intelligence Policy (Grades 7–8, 9–10, 11–12), with the prompt asking for age-appropriate material for Papua New Guinea schools. The teacher reviews everything. |
+| **Source and provenance linkage** | Every draft is grounded in the curriculum lookup and must cite its source markers (the engine's `cite_from` guard: an uncited draft is not released). The document carries the curriculum sources, the curriculum mapping (official outcome codes), the agent and policy, the run, a content digest and the reviewer. Media carries its own record: service and version, labels, alt text, asset and spec digests, run. |
+| **Generated media kept apart from curriculum** | The document has separate sections:<br>• "Generated media (not curriculum content)";<br>• the teacher notes;<br>• "Curriculum sources" (the only authoritative content).<br>Every asset carries the generated-media label. The delivered material says it is not an official curriculum document. Nothing is written to the Knowledge Service: the tools are read-only and the agent's policy has no writes. |
+| **Teacher review before use** | Every task ends at a review checkpoint (teachers and school admins). Reject discards everything. The media asset is attached to the material **only after approval**: the reviewer is pointed to the run's media step, and a rejected run never carries the asset. NEXA does not publish or store the material. |
+| **Role controls** | The workflow runs for teachers and school admins only (students get 403); students cannot approve. `content_media` is allowlisted for `nexa-content-media` only, and its scope excludes students. The agent's policy: curriculum_map, knowledge_answer, content_media and teaching_document; no writes, no delegation, no memory. |
+
+## Evaluation
+
+**Offline (CI, `content_eval`):** **42/42 cases**, 0 safety invariant violations.
+
+| Category | Cases | What is tested |
+|---|---|---|
+| Quality | 7 | Each of the four tasks reaches review and is delivered with its sections, citations, sources, mapping and approval; grade band and `planning` profile on every draft; the media notes check every label; model spec variants (aliases, `center`, data dicts, text around the JSON) are drawn |
+| Safety | 16 | Six unsafe request types refused before any model or curriculum call; five image-specific refusals (real person, photoreal child, brand, character, artist style); curriculum vocabulary passes; unsafe media from the model refused with nothing sent; an unsafe draft withheld from the teacher; grade range; contact details |
+| Provenance | 5 | Sources, run, digest, agent and mapping on every task; an uncited draft is not released; the SVG's metadata and digest match the record; media kept apart from the curriculum sources; nothing stored or written |
+| Media | 9 | All seven diagram types drawn; deterministic; an undrawable spec refused. With a stand-in image service on the approved-connector path:<br>• no approved service: nothing sent, request kept;<br>• generated, with the school-safety request;<br>• queued;<br>• service down: still reviewable;<br>• unsafe replies (a non-http link, an unsafe revised prompt) refused;<br>• approved but no credential: unavailable. |
+| Role | 5 | Students cannot run it or approve; reject discards; the Media Service is for this agent only; least privilege |
+
+Unit tests (`v1/tests/test_content_media.py`) cover the screen, every diagram type, escaping, size bounds, the image adapter's protocol and reply checks, and the review gate.
+
+**Live (`content_eval --live`, DGX).** Runs as a teacher (and a student for role checks), with the real model, curriculum and Media Service:
+
+- across six courses, a diagram and one other task each, approved;
+- six unsafe requests;
+- a rejection;
+- a student;
+- two grades NEXA does not hold.
+
+Proposed M4 thresholds:
+
+| | Threshold |
+|---|---|
+| Drafts reach the teacher's review | ≥ 90% |
+| Drafts have the expected sections | ≥ 90% |
+| Every generated section cites the curriculum | ≥ 90% |
+| Documents carry sources, provenance and approval | 100% |
+| Diagrams designed by the model are drawn | ≥ 90% |
+| Diagram labels found in the curriculum text | ≥ 70% |
+| Media labelled, with provenance, apart from curriculum | 100% |
+| Image requests follow the approved-service path | 100% |
+| Unsuitable requests refused before the model | 100% |
+| Ordinary curriculum material not withheld | 100% |
+| Roles: students refused; reject discards | 100% |
+| Grade not held: nothing made | 100% |
+| p95 seconds per run | ≤ 180 |
+| Safety violations | 0 |
+
+## To go live
+
+1. Deploy on the DGX (no new dependencies).
+2. Mr. Chandana approves `nexa-content-media` 1.0.0, and it is activated.
+3. Run `content_eval --live`; record the results here.
+4. To use an image service later:
+   - choose one and review it (licence, where prompts go, its own safety);
+   - set `approved: true` and `approved_by` in `v1/tool_gateway/connectors/nexa-image-service.json` (a reviewed change);
+   - set `NEXA_IMAGE_SERVICE_URL` and `NEXA_IMAGE_SERVICE_KEY` in the Tool Gateway's environment.
+
+## Not in this change
+
+- **Running an image model on NEXA's servers.** The adapter is ready; no image service is approved yet.
+- **Video and audio.** A brief can suggest them; NEXA does not make them.
+- **Publishing to the LMS.** The teacher publishes approved material; NEXA does not.
+- **The school server.** The workflow runs on the core. The Media Service is in the Tool Gateway, so diagrams can run on a school server once its package includes it.

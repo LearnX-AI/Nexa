@@ -255,7 +255,8 @@ def read_only_and_least_privilege():
         ok = (not p.write and not p.delegate and not p.accept_delegation and set(p.invoke) ==
               {"curriculum_map", "knowledge_answer"}
               # curriculum_map is shared only with the Assessment & Feedback Agent (NEXA-M4-005)
-              and agents == {AGENT, "nexa-assessment-feedback"}
+              # and the Content & Media Agent (NEXA-M4-007), both teacher-only and read-only
+              and agents == {AGENT, "nexa-assessment-feedback", "nexa-content-media"}
               and (tool is None or tool.side_effects == "read"))
         return ok, f"invoke {sorted(p.invoke)}; curriculum_map for {sorted(agents)}"
 

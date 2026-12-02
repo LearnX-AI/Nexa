@@ -63,6 +63,10 @@
     "nexa-curriculum-intelligence": [
       "curriculum.learner",
       "curriculum.teacher"
+    ],
+    "nexa-content-media": [
+      "curriculum.learner",
+      "curriculum.teacher"
     ]
   },
   "timeout_s": 60,

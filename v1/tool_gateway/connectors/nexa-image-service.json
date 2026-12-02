@@ -1,0 +1,14 @@
+{
+  "tool_version": "nexa.tool/1.0",
+  "id": "nexa-image-service",
+  "name": "Approved image generation service",
+  "kind": "http",
+  "owner": "NEXA AI engineering (Yasaru)",
+  "url_env": "NEXA_IMAGE_SERVICE_URL",
+  "credential": {
+    "mode": "service",
+    "env": "NEXA_IMAGE_SERVICE_KEY"
+  },
+  "approved": false,
+  "timeout_s": 120
+}

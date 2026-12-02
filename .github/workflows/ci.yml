@@ -160,6 +160,13 @@ jobs:
         # computed result, failure behaviour, boundary and safety.
         run: python -m v1.tools.math_eval --out resilience-report
 
+      - name: Content & Media evaluation (NEXA-M4-007)
+        # Quality, school safety and age appropriateness, curriculum and media
+        # provenance, the Media Service (diagrams drawn, image requests only
+        # to an approved service, tested against a stand-in) and role
+        # controls, in an isolated NEXA; fails on any case.
+        run: python -m v1.tools.content_eval --out resilience-report
+
       - name: Workflows (NEXA-M3-003)
         # Every workflow must satisfy nexa.workflow/1.0: an acyclic step graph,
         # bounded delegation and budget, known agents and roles. The published
