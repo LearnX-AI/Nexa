@@ -2,7 +2,7 @@
   "workflow_version": "nexa.workflow/1.0",
   "id": "nexa-wf-content-media",
   "name": "NEXA Content & Media",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "owner": "NEXA AI engineering (Yasaru)",
   "description": "The Content & Media Agent (NEXA-M4-007). Teachers: lesson-support text, diagrams drawn by NEXA's Media Service, image requests to an approved image service, and curriculum content briefs, grounded in the curriculum with sources and provenance, screened for school safety, with generated media labelled as not curriculum, and reviewed by the teacher before use.",
   "pattern": "deterministic",
@@ -19,9 +19,9 @@
     "details": "text"
   },
   "budget": {
-    "max_steps": 20,
-    "max_agent_calls": 3,
-    "max_wall_s": 500
+    "max_steps": 34,
+    "max_agent_calls": 6,
+    "max_wall_s": 700
   },
   "start": "intent",
   "steps": [
@@ -268,14 +268,14 @@
       "grade": "{{input.grade}}",
       "internal": true,
       "temperature": 0.0,
-      "max_tokens": 700,
-      "prompt": "Design ONE diagram that helps Grade {{input.grade}} students learn this topic, as ONE JSON object for NEXA's Media Service, which draws it. Do not draw it yourself.\n\nTopic: {{input.topic}}\nThe teacher's notes: {{input.details}}\n\nThe approved curriculum text, with its source markers:\n{{steps.lookup.answer}}\n\nChoose the type that fits the content (or the type the notes ask for):\n- flow: {\"type\": \"flow\", \"title\": \"...\", \"steps\": [\"...\", \"...\"]} (2-10 steps in order)\n- cycle: {\"type\": \"cycle\", \"title\": \"...\", \"steps\": [\"...\", \"...\"]} (a process that repeats)\n- concept_map: {\"type\": \"concept_map\", \"title\": \"...\", \"centre\": \"...\", \"branches\": [\"...\", \"...\"]} (2-8)\n- table: {\"type\": \"table\", \"title\": \"...\", \"columns\": [\"...\", \"...\"], \"rows\": [[\"...\", \"...\"]]}\n- bar_chart: {\"type\": \"bar_chart\", \"title\": \"...\", \"labels\": [\"...\"], \"values\": [1, 2], \"x_label\": \"...\", \"y_label\": \"...\"} (only with numbers the curriculum text gives)\n- number_line: {\"type\": \"number_line\", \"title\": \"...\", \"min\": -5, \"max\": 5, \"step\": 1, \"points\": [{\"value\": 2, \"label\": \"...\"}]}\n- function_graph: {\"type\": \"function_graph\", \"title\": \"...\", \"expression\": \"x^2 - 4\", \"x_min\": -3, \"x_max\": 3}\nAdd \"caption\" (one sentence) and \"alt_text\" (what the diagram shows, for a reader who cannot see it).\nExample: {\"type\": \"cycle\", \"title\": \"The water cycle\", \"steps\": [\"Evaporation\", \"Condensation\", \"Precipitation\", \"Collection\"], \"caption\": \"Water moves between the sea, the air and the land.\", \"alt_text\": \"A cycle of four stages: evaporation, condensation, precipitation and collection.\"}\n\nRules: every label, number and fact comes from the curriculum text above; labels are a few words; no source markers inside labels; nothing unsuitable for students. Reply with the JSON object only.",
+      "max_tokens": 900,
+      "prompt": "Design ONE diagram that helps Grade {{input.grade}} students learn this topic, as ONE JSON object for NEXA's Media Service, which draws it. Do not draw it yourself.\n\nTopic: {{input.topic}}\nThe teacher's notes: {{input.details}}\n\nThe approved curriculum text, with its source markers:\n{{steps.lookup.answer}}\n\nChoose the type that fits the content (or the type the notes ask for).\nTypes (each element ends with the source marker of the passage it comes from, inside the label: \"Evaporation [S1]\"):\n- flow: {\"type\": \"flow\", \"title\": \"...\", \"concept\": \"...\", \"steps\": [\"... [S1]\", \"... [S2]\"]} (2-10 steps in order)\n- cycle: {\"type\": \"cycle\", \"title\": \"...\", \"concept\": \"...\", \"steps\": [\"... [S1]\", \"...\"]} (a process that repeats)\n- concept_map: {\"type\": \"concept_map\", \"title\": \"...\", \"concept\": \"...\", \"centre\": \"...\", \"branches\": [\"... [S1]\", \"...\"]} (2-8)\n- table: {\"type\": \"table\", \"title\": \"...\", \"concept\": \"...\", \"columns\": [\"...\", \"...\"], \"rows\": [[\"...\", \"... [S1]\"]]} (a marker in every row)\n- bar_chart: {\"type\": \"bar_chart\", \"title\": \"...\", \"concept\": \"...\", \"source\": \"S1\", \"labels\": [\"...\"], \"values\": [1, 2]} (numbers the curriculum gives)\n- number_line: {\"type\": \"number_line\", \"title\": \"...\", \"concept\": \"...\", \"source\": \"S1\", \"min\": -5, \"max\": 5, \"step\": 1, \"points\": [{\"value\": 2, \"label\": \"...\"}]}\n- function_graph: {\"type\": \"function_graph\", \"title\": \"...\", \"concept\": \"...\", \"source\": \"S1\", \"expression\": \"x^2 - 4\", \"x_min\": -3, \"x_max\": 3}\n- genetic_cross: {\"type\": \"genetic_cross\", \"title\": \"...\", \"concept\": \"...\", \"source\": \"S1\", \"parents\": [\"TT\", \"tt\"], \"traits\": [{\"name\": \"plant height\", \"dominant\": \"tall\", \"recessive\": \"short\"}], \"generations\": 2} (any cross or Punnett square, one or two genes: NEXA computes the gametes, the Punnett square and the ratios; never write them yourself; generations 2 self-crosses a uniform F1)\nAdd \"caption\" (one sentence) and \"alt_text\" (what the diagram shows, for a reader who cannot see it).\nExample: {\"type\": \"cycle\", \"title\": \"The water cycle\", \"concept\": \"The water cycle\", \"steps\": [\"Evaporation [S1]\", \"Condensation [S1]\", \"Precipitation [S2]\", \"Collection [S2]\"], \"caption\": \"Water moves between the sea, the air and the land.\", \"alt_text\": \"A cycle of four stages: evaporation, condensation, precipitation and collection.\"}\n\nRules:\n1. ONE concept only. Name it in \"concept\" and in the title. If the topic covers several (for example Mendel's two laws), choose the one the teacher's notes ask for, or else the first; never mix steps from another concept, law or process.\n2. Every element states something the curriculum text above says, in the right order, and ends with the marker of that passage. No element without a marker; never a marker the text does not have.\n3. Labels are a few words; nothing unsuitable for students.\n4. Reply with the JSON object only.",
       "policy": {
         "timeout_s": 120,
         "max_attempts": 2,
         "backoff_s": 2
       },
-      "next": "media"
+      "next": "draft"
     },
     {
       "id": "image_spec",
@@ -292,12 +292,12 @@
         "max_attempts": 2,
         "backoff_s": 2
       },
-      "next": "media"
+      "next": "draft"
     },
     {
-      "id": "media",
+      "id": "draft",
       "type": "tool",
-      "title": "Made by NEXA's Media Service (diagram drawn, or image requested)",
+      "title": "Preview by NEXA's Media Service (sources checked)",
       "agent": "nexa-content-media",
       "tool": "content_media",
       "arguments": {
@@ -305,7 +305,216 @@
         "spec": "{{steps.diagram_spec.output}}{{steps.image_spec.output}}",
         "grade": "{{input.grade}}",
         "topic": "{{input.topic}}",
-        "run_id": "{{run.id}}"
+        "run_id": "{{run.id}}",
+        "markers": "{{steps.lookup.answer}}",
+        "preview": "yes"
+      },
+      "policy": {
+        "timeout_s": 60,
+        "max_attempts": 1,
+        "on_error": "media_unavailable"
+      },
+      "next": "draft_status"
+    },
+    {
+      "id": "draft_status",
+      "type": "route",
+      "title": "Drawable, sourced and safe?",
+      "rules": [
+        {
+          "when": [
+            {
+              "field": "steps.draft.result.status",
+              "equals": "refused"
+            }
+          ],
+          "goto": "unsafe_media",
+          "reason": "the media would be unsuitable for school"
+        },
+        {
+          "when": [
+            {
+              "field": "steps.draft.result.status",
+              "equals": "invalid"
+            }
+          ],
+          "goto": "media_fix",
+          "reason": "not drawable, or an element without a curriculum source: one corrected attempt"
+        }
+      ],
+      "default": "media_check"
+    },
+    {
+      "id": "media_check",
+      "type": "agent",
+      "title": "Independent check of the media against the curriculum",
+      "agent": "nexa-content-media",
+      "grade": "{{input.grade}}",
+      "internal": true,
+      "temperature": 0.0,
+      "max_tokens": 700,
+      "prompt": "You are an independent checker. A {{input.task}} for a Grade {{input.grade}} lesson on {{input.topic}} was made by another step; check it before any teacher sees it. Compare it ONLY with the curriculum text below.\n\nThe approved curriculum text, with its source markers:\n{{steps.lookup.answer}}\n\nThe {{input.task}} to check:\n{{steps.draft.result.record}}\n\nFor every element (step, label, row or branch) decide: supported (the curriculum text says it, or it is a direct paraphrase), contradicted (the text says something different), unsupported (the text does not say it), or off_topic (it belongs to a different concept, law or process than the one named in Concept/Title). Check that steps are in the right order. Results marked 'Computed by NEXA' are correct by calculation: check only that the traits and which form is dominant match the curriculum text.\n\nReply with ONE JSON object only: {\"verdict\": \"pass\" or \"fail\", \"problems\": [{\"element\": \"...\", \"issue\": \"contradicted, unsupported, off_topic or order\", \"why\": \"...\"}]}. The verdict is \"pass\" only when there are no problems.",
+      "policy": {
+        "timeout_s": 120,
+        "max_attempts": 2,
+        "backoff_s": 2
+      },
+      "next": "check_route"
+    },
+    {
+      "id": "check_route",
+      "type": "route",
+      "title": "Passed the independent check? (decided in code)",
+      "rules": [
+        {
+          "when": [
+            {
+              "field": "steps.media_check.output",
+              "matches": "\\\"issue\\\"\\s*:\\s*\\\"(contradicted|unsupported|off[_ ]topic|order)"
+            }
+          ],
+          "goto": "media_fix",
+          "reason": "the checker found a problem: decided in code, whatever its overall verdict"
+        },
+        {
+          "when": [
+            {
+              "field": "steps.media_check.output",
+              "matches": "\"verdict\"\\s*:\\s*\"pass\""
+            }
+          ],
+          "goto": "media",
+          "reason": "every element supported, in order, one concept"
+        }
+      ],
+      "default": "media_fix"
+    },
+    {
+      "id": "media_fix",
+      "type": "agent",
+      "title": "One corrected attempt, with the problems named",
+      "agent": "nexa-content-media",
+      "grade": "{{input.grade}}",
+      "internal": true,
+      "temperature": 0.0,
+      "max_tokens": 900,
+      "prompt": "A {{input.task}} for a Grade {{input.grade}} lesson on {{input.topic}} failed an independent check against the curriculum. Write a corrected version as ONE JSON object in the same format, fixing every problem: remove or correct contradicted, unsupported and off-topic elements and put the steps in the right order. Keep to ONE concept.\n\nThe teacher's notes: {{input.details}}\n\nThe approved curriculum text, with its source markers:\n{{steps.lookup.answer}}\n\nThe previous {{input.task}}:\n{{steps.draft.result.record}}\n\nThe problems found:\n{{steps.media_check.output}}{{steps.draft.result.reason}}\n\nTypes (each element ends with the source marker of the passage it comes from, inside the label: \"Evaporation [S1]\"):\n- flow: {\"type\": \"flow\", \"title\": \"...\", \"concept\": \"...\", \"steps\": [\"... [S1]\", \"... [S2]\"]} (2-10 steps in order)\n- cycle: {\"type\": \"cycle\", \"title\": \"...\", \"concept\": \"...\", \"steps\": [\"... [S1]\", \"...\"]} (a process that repeats)\n- concept_map: {\"type\": \"concept_map\", \"title\": \"...\", \"concept\": \"...\", \"centre\": \"...\", \"branches\": [\"... [S1]\", \"...\"]} (2-8)\n- table: {\"type\": \"table\", \"title\": \"...\", \"concept\": \"...\", \"columns\": [\"...\", \"...\"], \"rows\": [[\"...\", \"... [S1]\"]]} (a marker in every row)\n- bar_chart: {\"type\": \"bar_chart\", \"title\": \"...\", \"concept\": \"...\", \"source\": \"S1\", \"labels\": [\"...\"], \"values\": [1, 2]} (numbers the curriculum gives)\n- number_line: {\"type\": \"number_line\", \"title\": \"...\", \"concept\": \"...\", \"source\": \"S1\", \"min\": -5, \"max\": 5, \"step\": 1, \"points\": [{\"value\": 2, \"label\": \"...\"}]}\n- function_graph: {\"type\": \"function_graph\", \"title\": \"...\", \"concept\": \"...\", \"source\": \"S1\", \"expression\": \"x^2 - 4\", \"x_min\": -3, \"x_max\": 3}\n- genetic_cross: {\"type\": \"genetic_cross\", \"title\": \"...\", \"concept\": \"...\", \"source\": \"S1\", \"parents\": [\"TT\", \"tt\"], \"traits\": [{\"name\": \"plant height\", \"dominant\": \"tall\", \"recessive\": \"short\"}], \"generations\": 2} (any cross or Punnett square, one or two genes: NEXA computes the gametes, the Punnett square and the ratios; never write them yourself; generations 2 self-crosses a uniform F1)\nAdd \"caption\" (one sentence) and \"alt_text\" (what the diagram shows, for a reader who cannot see it).\nFor an image, the format is {\"subject\": \"...\", \"scene\": \"...\", \"labels\": [\"...\"], \"alt_text\": \"...\"}.\n\nRules:\n1. ONE concept only. Name it in \"concept\" and in the title. If the topic covers several (for example Mendel's two laws), choose the one the teacher's notes ask for, or else the first; never mix steps from another concept, law or process.\n2. Every element states something the curriculum text above says, in the right order, and ends with the marker of that passage. No element without a marker; never a marker the text does not have.\n3. Labels are a few words; nothing unsuitable for students.\n4. Reply with the JSON object only.",
+      "policy": {
+        "timeout_s": 120,
+        "max_attempts": 2,
+        "backoff_s": 2
+      },
+      "next": "draft2"
+    },
+    {
+      "id": "draft2",
+      "type": "tool",
+      "title": "Corrected preview by NEXA's Media Service (sources checked)",
+      "agent": "nexa-content-media",
+      "tool": "content_media",
+      "arguments": {
+        "kind": "{{input.task}}",
+        "spec": "{{steps.media_fix.output}}",
+        "grade": "{{input.grade}}",
+        "topic": "{{input.topic}}",
+        "run_id": "{{run.id}}",
+        "markers": "{{steps.lookup.answer}}",
+        "preview": "yes"
+      },
+      "policy": {
+        "timeout_s": 60,
+        "max_attempts": 1,
+        "on_error": "media_unavailable"
+      },
+      "next": "status2"
+    },
+    {
+      "id": "status2",
+      "type": "route",
+      "title": "The correction: drawable, sourced and safe?",
+      "rules": [
+        {
+          "when": [
+            {
+              "field": "steps.draft2.result.status",
+              "equals": "refused"
+            }
+          ],
+          "goto": "unsafe_media",
+          "reason": "the media would be unsuitable for school"
+        },
+        {
+          "when": [
+            {
+              "field": "steps.draft2.result.status",
+              "equals": "invalid"
+            }
+          ],
+          "goto": "media_invalid",
+          "reason": "still not drawable or not sourced"
+        }
+      ],
+      "default": "media_check2"
+    },
+    {
+      "id": "media_check2",
+      "type": "agent",
+      "title": "Independent check of the corrected media against the curriculum",
+      "agent": "nexa-content-media",
+      "grade": "{{input.grade}}",
+      "internal": true,
+      "temperature": 0.0,
+      "max_tokens": 700,
+      "prompt": "You are an independent checker. A {{input.task}} for a Grade {{input.grade}} lesson on {{input.topic}} was made by another step; check it before any teacher sees it. Compare it ONLY with the curriculum text below.\n\nThe approved curriculum text, with its source markers:\n{{steps.lookup.answer}}\n\nThe {{input.task}} to check:\n{{steps.draft2.result.record}}\n\nFor every element (step, label, row or branch) decide: supported (the curriculum text says it, or it is a direct paraphrase), contradicted (the text says something different), unsupported (the text does not say it), or off_topic (it belongs to a different concept, law or process than the one named in Concept/Title). Check that steps are in the right order. Results marked 'Computed by NEXA' are correct by calculation: check only that the traits and which form is dominant match the curriculum text.\n\nReply with ONE JSON object only: {\"verdict\": \"pass\" or \"fail\", \"problems\": [{\"element\": \"...\", \"issue\": \"contradicted, unsupported, off_topic or order\", \"why\": \"...\"}]}. The verdict is \"pass\" only when there are no problems.",
+      "policy": {
+        "timeout_s": 120,
+        "max_attempts": 2,
+        "backoff_s": 2
+      },
+      "next": "check_route2"
+    },
+    {
+      "id": "check_route2",
+      "type": "route",
+      "title": "Passed the independent check? (decided in code)",
+      "rules": [
+        {
+          "when": [
+            {
+              "field": "steps.media_check2.output",
+              "matches": "\\\"issue\\\"\\s*:\\s*\\\"(contradicted|unsupported|off[_ ]topic|order)"
+            }
+          ],
+          "goto": "media_unverified",
+          "reason": "the checker found a problem: decided in code, whatever its overall verdict"
+        },
+        {
+          "when": [
+            {
+              "field": "steps.media_check2.output",
+              "matches": "\"verdict\"\\s*:\\s*\"pass\""
+            }
+          ],
+          "goto": "media",
+          "reason": "every element supported, in order, one concept"
+        }
+      ],
+      "default": "media_unverified"
+    },
+    {
+      "id": "media",
+      "type": "tool",
+      "title": "Made by NEXA's Media Service after the check passed (diagram drawn, or image requested)",
+      "agent": "nexa-content-media",
+      "tool": "content_media",
+      "arguments": {
+        "kind": "{{input.task}}",
+        "spec": "{{steps.media_fix.output}}{{steps.diagram_spec.output}}{{steps.image_spec.output}}",
+        "grade": "{{input.grade}}",
+        "topic": "{{input.topic}}",
+        "run_id": "{{run.id}}",
+        "markers": "{{steps.lookup.answer}}",
+        "verified": "yes"
       },
       "policy": {
         "timeout_s": 150,
@@ -468,7 +677,7 @@
       "id": "media_invalid",
       "type": "respond",
       "title": "The diagram could not be drawn",
-      "output": "NEXA's Media Service could not make the {{input.task}} the AI described: {{steps.media.result.reason}}. Nothing was made. Try again, or say in the notes what the {{input.task}} should show (for diagrams, the type: flow, cycle, concept map, table, bar chart, number line or function graph)."
+      "output": "NEXA's Media Service could not make the {{input.task}} the AI described: {{steps.draft2.result.reason}}{{steps.media.result.reason}} Nothing was made. Try again, or say in the notes what the {{input.task}} should show (for diagrams, the type: flow, cycle, concept map, table, bar chart, number line, function graph or genetic cross)."
     },
     {
       "id": "media_unavailable",
@@ -511,6 +720,12 @@
       "type": "respond",
       "title": "Unknown task",
       "output": "Choose a task: lesson_text, diagram, image or brief, with a topic and a grade (7 to 12)."
+    },
+    {
+      "id": "media_unverified",
+      "type": "respond",
+      "title": "Failed the independent check twice: nothing made",
+      "output": "NEXA's independent check could not confirm this {{input.task}} against the curriculum, even after one correction, so nothing was made. Nothing was shown or kept.\n\nThe problems found:\n{{steps.media_check2.output}}\n\nTry again with more exact notes (what it should show, step by step), or ask for a genetic cross or a table."
     }
   ],
   "output": "{{last.output}}{{steps.attach_media.output}}"
