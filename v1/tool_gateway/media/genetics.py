@@ -66,7 +66,8 @@ def _phenotype(genotype: str, traits: list[dict]) -> str:
 def cross(p1: str, p2: str, traits: list[dict]) -> dict[str, Any]:
     a, b = parse_genotype(p1), parse_genotype(p2)
     if [x[0].upper() for x in a] != [x[0].upper() for x in b]:
-        raise CrossError(f"{p1} and {p2} do not have the same genes in the same order")
+        raise CrossError(f"{p1} and {p2} do not have the same genes in the same order: give each parent's FULL "
+                         f"genotype with every gene, for example [\"RrYy\", \"RrYy\"] for two genes")
     if len(traits) != len(a):
         raise CrossError(f"give one trait (with its dominant and recessive forms) for each gene: {len(a)} needed")
     ga, gb = sorted(set(gametes(a))), sorted(set(gametes(b)))

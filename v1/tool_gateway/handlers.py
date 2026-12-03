@@ -580,6 +580,60 @@ def _diagram_labels(s: dict[str, Any]) -> list[str]:
     return [f"y = {s['expression']}", f"x from {s['x_min']:g} to {s['x_max']:g}"]
 
 
+_SENT = re.compile(r"(?<=[.!?\]])\s+(?=[A-Z0-9\"'(])")
+
+
+def _passages(answer: str) -> dict[str, str]:
+    """marker -> the curriculum sentence(s) that carry it, for the checker and the teacher."""
+    out: dict[str, str] = {}
+    for sent in _SENT.split(answer or ""):
+        for m in re.findall(r"\[(S\d+)\]", sent):
+            txt = re.sub(r"\s*\[S\d+\]", "", sent).strip()
+            if txt and txt not in out.get(m, ""):
+                out[m] = (out.get(m, "") + " " + txt).strip()[:400]
+    return out
+
+
+def _check_items(s: dict[str, Any], sourced: list, answer: str) -> tuple[list[str], str]:
+    """What the independent checker judges: each element with the passage it
+    cites (computed results are not sent: they are correct by calculation)."""
+    ps = _passages(answer)
+    if s["type"] == "genetic_cross":
+        mk = s.get("source") or []
+        items = [f"In {t['name'] or 'this trait'}, the form '{t['dominant']}' is dominant over '{t['recessive']}'"
+                 for t in s["cross"]["traits"]]
+        srcs = [mk] * len(items)
+    else:
+        items = [str(el) for el, _ in sourced]
+        srcs = [mk for _, mk in sourced]
+    lines = [f"Concept: {s.get('concept') or s['title']}",
+             f"Step order matters: {'yes' if s['type'] in ('flow', 'cycle') else 'no'}", ""]
+    for i, (it, mk) in enumerate(zip(items, srcs), 1):
+        ev = " ".join(f"[{m}] \u201c{ps.get(m, '(not found)')}\u201d" for m in mk) or "(no passage cited)"
+        lines += [f"{i}. {it}", f"   Its passage: {ev}"]
+    return items, "\n".join(lines)
+
+
+def _flags(check: str, items: list[str]) -> list[str]:
+    """Elements the independent checker could not find in their passage: not
+    blocked (they may be correct), but shown to the teacher to check."""
+    i = (check or "").find("{")
+    try:
+        d, _ = json.JSONDecoder().raw_decode(check[i:]) if i >= 0 else ({}, 0)
+    except json.JSONDecodeError:
+        return []
+    out = []
+    for e in d.get("elements") or []:
+        if isinstance(e, dict) and str(e.get("verdict", "")).replace(" ", "_") == "not_in_passage":
+            try:
+                n = int(e.get("n"))
+            except (TypeError, ValueError):
+                continue
+            if 1 <= n <= len(items):
+                out.append(f"{n} ('{items[n - 1][:80]}')")
+    return out
+
+
 @handler("content_media")
 async def content_media(args: dict[str, Any], call: Call) -> dict[str, Any]:
     """The NEXA Media Service: screen a request or a generated text, render a
@@ -603,6 +657,8 @@ async def content_media(args: dict[str, Any], call: Call) -> dict[str, Any]:
             return {"status": "invalid", "reason": str(exc), "text": f"the diagram could not be drawn: {exc}",
                     "record": "", "asset_block": ""}
         s = d["spec"]
+        items, check_text = _check_items(s, d.get("sourced") or [], markers or "")
+        flagged = _flags(args.get("check") or "", items) if args.get("verified") == "yes" else []
         words = " ".join([s["title"], s["caption"], s["alt_text"], json.dumps(s, ensure_ascii=False)])
         chk = media.screen(words, grade=grade or None)
         if chk["status"] != "ok":
@@ -622,14 +678,19 @@ async def content_media(args: dict[str, Any], call: Call) -> dict[str, Any]:
             *([f"- Caption: {s['caption']}"] if s["caption"] else []),
             f"- Alt text: {s['alt_text']}",
             f"- Label on the asset: \"{media.LABEL}\"",
-            *(["- Independent check: passed. A separate AI step compared every element with the curriculum text, "
-               "and the order of the steps, before you saw it."] if args.get("verified") == "yes" else []),
+            *(["- Independent check: passed. A separate AI step compared every element with the passage it cites: "
+               "none contradicts the curriculum or belongs to another concept"
+               + (", and the steps are in order." if s["type"] in ("flow", "cycle") else ".")]
+              if args.get("verified") == "yes" else []),
+            *([f"- \u26a0 For you to check: the checker could not find these elements in their cited passage "
+               f"(they may still be correct): {'; '.join(flagged)}."] if flagged else []),
             f"- Asset digest: {d['digest']}; spec digest: {d['spec_digest']}.",
             "- The labels were written by the AI from the curriculum sources of this document: check every label "
             "against them before use.", ""])
         return {"status": "rendered", "service": "nexa-diagram", "service_version": media.VERSION, "label": media.LABEL,
                 "type": s["type"], "title": s["title"], "caption": s["caption"], "alt_text": s["alt_text"],
-                "digest": d["digest"], "spec_digest": d["spec_digest"], "record": record,
+                "digest": d["digest"], "spec_digest": d["spec_digest"], "record": record, "check_text": check_text,
+                "flagged": flagged,
                 "asset_block": f"## Generated media asset\n\n{d['svg']}\n\n*{media.LABEL}*\n",
                 "review_note": (f"Review the diagram itself before approving: it is the media step's asset in this run "
                                 f"(asset digest {d['digest'][:23]}…). It is attached to the material only if you approve."),
@@ -645,6 +706,11 @@ async def content_media(args: dict[str, Any], call: Call) -> dict[str, Any]:
     if chk["status"] != "ok":
         return {**chk, "text": f"refused: {chk['reason']}", "record": "", "asset_block": ""}
     from .gateway import CONNECTORS
+    items = [f"What the image shows: {desc['subject']}"] + ([f"Details: {desc['scene']}"] if desc["scene"] else []) \
+        + [f"Label: {x}" for x in desc["labels"]]
+    check_text = "\n".join([f"Concept: {topic}", "Step order matters: no", ""]
+                           + [f"{i}. {it}\n   Its passage: (the curriculum text above)" for i, it in enumerate(items, 1)])
+    flagged = _flags(args.get("check") or "", items) if args.get("verified") == "yes" else []
     if args.get("preview") == "yes":     # checked before anything is sent to an image service
         r = {"status": "preview", "prompt": images.prompt_for(desc, grade, topic),
              "reason": "a preview for the independent check; nothing was sent"}
@@ -668,8 +734,10 @@ async def content_media(args: dict[str, Any], call: Call) -> dict[str, Any]:
         f"- Status: {status}.",
         *([f"- Image: {r['url']}"] if r.get("url") else []),
         *([f"- Service request id: {r['id']}"] if r.get("id") else []),
-        *(["- Independent check: passed. A separate AI step compared the description with the curriculum text "
-           "before you saw it."] if args.get("verified") == "yes" else []),
+        *(["- Independent check: passed. A separate AI step compared the description with the curriculum text: "
+           "nothing in it contradicts the curriculum or belongs to another topic."] if args.get("verified") == "yes" else []),
+        *([f"- \u26a0 For you to check: the checker could not find these in the curriculum text (they may still be "
+           f"correct): {'; '.join(flagged)}."] if flagged else []),
         f"- What to draw: {r['prompt']}",
         f"- It must not contain: {images.NEGATIVE}.",
         f"- Alt text: {desc['alt_text']}",
@@ -683,5 +751,6 @@ async def content_media(args: dict[str, Any], call: Call) -> dict[str, Any]:
     return {"status": r["status"], "service": images.CONNECTOR, "label": media.LABEL, "prompt": r["prompt"],
             "review_note": note,
             "negative_prompt": images.NEGATIVE, "alt_text": desc["alt_text"], "url": r.get("url"),
-            "reason": r.get("reason"), "record": record, "asset_block": asset,
+            "reason": r.get("reason"), "record": record, "asset_block": asset, "check_text": check_text,
+            "flagged": flagged,
             "text": f"image request: {r['status']}"}

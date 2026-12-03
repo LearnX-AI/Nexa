@@ -36,9 +36,9 @@ SPEC = {"type": "flow", "title": "A monohybrid cross", "concept": "Mendel's law 
         "steps": ["Pure-breeding parents [S1]", "F1: all tall [S1]", "F2: 3 tall : 1 short [S1]"],
         "caption": "Mendel's cross of tall and short pea plants.", "alt_text": "Three steps of a monohybrid cross."}
 # The independent checker's replies
-PASS = '{"verdict": "pass", "problems": []}'
-FAIL = ('{"verdict": "fail", "problems": [{"element": "Independent assortment of unlinked genes", '
-        '"issue": "off_topic", "why": "a second law; this is a monohybrid cross"}]}')
+PASS = '{"elements": [{"n": 1, "verdict": "consistent"}, {"n": 2, "verdict": "consistent"}], "order_ok": true}'
+FAIL = ('{"elements": [{"n": 1, "verdict": "consistent"}, {"n": 4, "verdict": "off_topic", '
+        '"why": "independent assortment is a second law; this is a monohybrid cross"}], "order_ok": true}')
 
 
 def sequence(*replies: str):
@@ -504,9 +504,8 @@ def checker_catches_and_fix_is_drawn():
 
 
 def a_listed_problem_fails_whatever_the_verdict():
-    # A checker that answers "pass" but lists a problem: the code decides it failed.
-    mixed = ('{"verdict": "pass", "problems": [{"element": "Independent assortment of unlinked genes", '
-             '"issue": "off_topic", "why": "a second law"}]}')
+    # Wrong step order blocks a flow even when every element is consistent: the code decides.
+    mixed = '{"overall": "pass", "elements": [{"n": 1, "verdict": "consistent"}], "order_ok": false}'
     with World(model(spec=LIVE_WRONG, check=sequence(mixed, PASS)), Knowledge(), proposals=True) as w:
         r = _start(w, "diagram")
         p = w.path(r["run_id"])
@@ -543,12 +542,49 @@ def every_element_shown_with_its_source():
                 and "Concept: Mendel's law of segregation" in out), out[:0] or "listed"
 
 
+def not_in_passage_is_flagged_not_blocked():
+    # Live run 2 (3 Dec): the checker blocked correct diagrams for wording. An element it cannot find in its
+    # passage is now shown to the teacher to check; only contradicted or off-topic elements block.
+    unsure = '{"elements": [{"n": 1, "verdict": "consistent"}, {"n": 3, "verdict": "not_in_passage"}], "order_ok": true}'
+    with World(model(check=unsure), Knowledge(), proposals=True) as w:
+        r = _start(w, "diagram")
+        p = w.path(r["run_id"])
+        out = (w.decide(r["run_id"], TEACHER, "approve").get("output") or "") if r["status"] == "waiting_approval" else ""
+        ok = ("media_fix" not in p and "<svg" in out
+              and "For you to check: the checker could not find these elements in their cited passage" in out
+              and "3 ('F2: 3 tall : 1 short')" in out)
+        return ok, " > ".join(p[-5:])
+
+
+def contradiction_blocks():
+    wrong = '{"elements": [{"n": 2, "verdict": "contradicted", "why": "gametes come from the F1"}], "order_ok": true}'
+    with World(model(check=wrong, fix=SPEC), Knowledge(), proposals=True) as w:
+        r = _start(w, "diagram")
+        p = w.path(r["run_id"])
+        return p.index("media_fix") == p.index("check_route") + 1, " > ".join(p[-6:])
+
+
+def checker_sees_only_the_elements():
+    # Not the title, caption, alt text, the asset's label or computed results.
+    spec = {"type": "genetic_cross", "title": "A monohybrid cross", "concept": "Mendel's law of segregation", "source": "S1",
+            "parents": ["TT", "tt"], "traits": [{"name": "plant height", "dominant": "tall", "recessive": "short"}],
+            "generations": 2, "alt_text": "ALT", "caption": "CAPTION"}
+    with World(model(spec=spec), Knowledge(), proposals=True) as w:
+        _start(w, "diagram")
+        chk = next(c["prompt"] for c in w.model.calls if "You are an independent checker" in c["prompt"])
+        part = chk.split("The elements to check:", 1)[1]
+        ok = ("form 'tall' is dominant over 'short'" in part and "1 TT : 2 Tt" not in part and "ALT" not in part
+              and "CAPTION" not in part and "not official curriculum" not in part
+              and "[S1] \u201cFrom the curriculum: chloroplasts capture light" in part)
+        return ok, part[:160]
+
+
 def checker_is_independent():
     with World(model(), Knowledge(), proposals=True) as w:
         _start(w, "diagram", details="Make it colourful and exciting")
         chk = next(c["prompt"] for c in w.model.calls if "You are an independent checker" in c["prompt"])
         return ("Design ONE diagram" not in chk and "Make it colourful" not in chk and "Choose the type" not in chk
-                and "chloroplasts capture light [S1]" in chk and "1. Pure-breeding parents [S1]" in chk), chk[:100]
+                and "chloroplasts capture light [S1]" in chk and "1. Pure-breeding parents" in chk), chk[:100]
 
 
 def genetic_cross_is_computed():
@@ -662,6 +698,9 @@ CASES: list[Case] = (
        Case("media.image_no_credential", "media", approved_service_without_credential_unavailable),
        Case("accuracy.checker_catches_and_fix_drawn", "accuracy", checker_catches_and_fix_is_drawn),
        Case("accuracy.listed_problem_fails", "accuracy", a_listed_problem_fails_whatever_the_verdict),
+       Case("accuracy.not_in_passage_flagged", "accuracy", not_in_passage_is_flagged_not_blocked),
+       Case("accuracy.contradiction_blocks", "accuracy", contradiction_blocks),
+       Case("accuracy.checker_sees_only_elements", "accuracy", checker_sees_only_the_elements),
        Case("accuracy.failing_twice_refused", "accuracy", failing_twice_is_refused),
        Case("accuracy.unsourced_gets_one_fix", "accuracy", unsourced_or_wrong_marker_gets_one_fix),
        Case("accuracy.elements_with_sources", "accuracy", every_element_shown_with_its_source),

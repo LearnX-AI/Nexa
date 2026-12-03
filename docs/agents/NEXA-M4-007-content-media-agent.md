@@ -1,6 +1,6 @@
 # NEXA-M4-007: Content & Media Agent
 
-Status: **live evaluation MET on 2 Dec 2026 (agent 1.0.0, workflow 1.2.0). A live
+Status: **(diagram accuracy in progress: see the live runs below) live evaluation MET on 2 Dec 2026 (agent 1.0.0, workflow 1.2.0). A live
 diagram then showed a factual error, so diagram accuracy was rebuilt (agent
 1.1.0, workflow 1.3.0, content_media 1.1.0); its live evaluation with the new
 accuracy benchmark is pending**. Owner: Yasaru.
@@ -238,6 +238,25 @@ Nearly every benchmark diagram was refused after the independent check: the safe
 - The reject test uses a lesson text, because a refused diagram never reaches review.
 
 The checker's strictness is unchanged.
+
+## Diagram accuracy, live run 2 (3 Dec 2026, workflow 1.4.0)
+
+One benchmark diagram in twelve was delivered (it was accurate). The rest were refused, and image requests failed too. The checker's printed reasons showed it was blocking **correct** diagrams:
+
+- **It judged things that were not content:** the "not official curriculum" label as off-topic; the alt text and caption as unsupported.
+- **It made mistakes of its own:** correct DNA base pairs called contradicted after misreading a table row; a concept map called out of order; computed genetics results called unsupported.
+- **Every doubt blocked the diagram.** Most problems were "unsupported" (not stated word for word), not errors.
+
+**Fixes (workflow 1.5.0, `content_media` 1.2.0):**
+
+- **The checker sees only the elements,** each next to the exact passage its marker cites. It does not see the title, caption, alt text, the asset's label or computed results; for a genetic cross, only which form of each trait is dominant.
+- **A narrow judgement per element:** consistent (paraphrase and wording differences are fine), contradicted, off_topic, or not_in_passage. Step order is judged only for flows and cycles.
+- **The code decides what blocks:**
+  - contradicted, off_topic or wrong order: one correction, then refused (the kinds of error in the 2 Dec Mendel diagram);
+  - not_in_passage: delivered, with each such element marked "⚠ For you to check" in the record.
+- **Clearer genetic-cross instructions:** each parent is one full genotype (`["RrYy", "RrYy"]`), with an error message that says so.
+
+**The trade-off:** an element that is wrong but that the checker only finds "not in passage" now reaches the teacher, marked for checking, instead of being refused. Contradictions and off-topic steps are still blocked. The benchmark measures which errors still get through.
 
 ## How it went live
 
