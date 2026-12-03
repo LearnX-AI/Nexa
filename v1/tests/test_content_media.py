@@ -280,7 +280,9 @@ def test_problems_decide_the_check_in_code():
     w = json.load(open("v1/agent_runtime/workflows/nexa-wf-content-media.json"))
     for rid in ("check_route", "check_route2"):
         st = next(s for s in w["steps"] if s["id"] == rid)
-        assert "issue" in st["rules"][0]["when"][0]["matches"] and st["rules"][0]["goto"] != "media"
+        rule = st["rules"][0]
+        assert "contradicted" in rule["when"][0]["matches"] and "order_ok" in rule["when"][0]["matches"]
+        assert rule["goto"] != "media" and "not_in_passage" not in rule["when"][0]["matches"]
 
 
 # ---------------------------------------------------------------- live run (2 Dec, benchmark): nearly every diagram refused
@@ -308,3 +310,12 @@ def test_the_live_eval_prints_the_checkers_reasons():
     assert _problems(chk) == ["Uracil pairs with adenine: contradicted (DNA has thymine)"]
     r = {"steps": {"media_check": {"output": chk}, "draft2": {"result": {"status": "invalid", "reason": "an empty label"}}}}
     assert "check 1: Uracil" in _why_refused(r) and "draft2: an empty label" in _why_refused(r)
+
+
+def test_flags_and_passages():
+    from v1.tool_gateway.handlers import _flags, _passages
+    ps = _passages("Adenine pairs with thymine [S1]. Guanine pairs with cytosine [S2]. More on A [S1].")
+    assert ps["S1"].startswith("Adenine pairs with thymine") and "More on A" in ps["S1"] and ps["S2"].startswith("Guanine")
+    chk = '{"elements": [{"n": 2, "verdict": "not in passage"}, {"n": 9, "verdict": "not_in_passage"}], "order_ok": true}'
+    assert _flags(chk, ["a", "b"]) == ["2 ('b')"]
+    assert _flags("not json", ["a"]) == []
