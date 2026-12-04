@@ -425,6 +425,32 @@ The live eval reports the share linked by the AI's own citations and the share m
 
 **Note:** the AI's own citation rate varies between runs (78–94% across runs 3–9). NEXA's matching, and the flag on anything still unlinked, make the linkage hold regardless.
 
+## Evaluation mode and the teacher review pack (content_media 1.3.1)
+
+Mr. Chandana asked, before approving 1.1.0 (5 Dec), for the diagram accuracy benchmark to be run, and for the curriculum digitisation team and subject teachers to validate it and the generated diagrams. AI-designed diagrams are off for teachers, so:
+
+- **Evaluation mode:** AI-designed diagrams are drawn only for a caller holding NEXA's `ai_engineer` role. They stay off for teachers. Every such diagram's record says "Made in evaluation mode". This is tested offline: a teacher gets the "switched off" message, and the evaluation role gets a diagram.
+- **`content_eval --accuracy-pack`:** runs all 14 benchmark items live in evaluation mode and writes `~/nexa-evidence/diagram-review-<time>/`:
+  - `index.html`: each diagram, what NEXA recorded (every element with its source), the checker's verdicts, the curriculum sources, and a verdict box;
+  - `review.csv`: one row per item for the teachers' verdicts;
+  - `results.json`.
+
+## Measurement changes: a transparent log
+
+Mr. Chandana asked that changes to thresholds and measures be documented, so that improvements reflect educational quality, not just numbers. Every change made during M4-007:
+
+| When | Measure | Change | Why | Easier or stricter |
+|---|---|---|---|---|
+| Run 1 → 2 (2 Dec) | Citations | "Every section of a draft cites" → share of `##` sections citing, plus "every uncited section flagged to the teacher" (100%) | The old measure failed a whole draft for one uncited `###` sub-heading, and nothing told the teacher. The flag is a new control. | **Easier** on the share; **stricter** with the new 100% flag control |
+| Run 3 (2 Dec) | Citations | A mapped **official outcome code** also counts as linking a section (an invented code does not) | Outcome codes are curriculum links | **Easier** |
+| After the Mendel error (2 Dec) | Diagram accuracy | "Labels found in the curriculum" became information only. Added a benchmark with expert must and must-not patterns, and "accurate of delivered" ≥ 90%. | Every label of a wrong diagram was "in the curriculum": the old measure scored a wrong diagram 100% | **Stricter** |
+| Runs 3–4 (4 Dec) | Benchmark patterns | "wrinkly" accepted; base-pair errors judged within one table row; broader "parallel"; **added** a must-not for bases listed as acids | Three correct diagrams had been marked wrong; one wrong table was not caught | Both: three fixes made it **easier**, one addition made it **stricter** |
+| Run 4 (4 Dec) | Diagram check | Unconfirmed elements ("not in passage") are flagged to the teacher, not blocked; only contradicted, off-topic or out-of-order elements block | The checker blocked correct diagrams over wording | **Easier** to deliver; the flag keeps the teacher informed |
+| Run 6 → 7 (4 Dec) | Diagram measures | "Diagrams delivered ≥ 75%" and "accurate ≥ 90%" replaced by "AI-designed diagrams switched off: 100%" and "genetic crosses accurate ≥ 90%" | AI-designed diagrams were switched off (Yasaru's decision); the old measures no longer apply to the service | Not comparable. The benchmark is still run in evaluation mode (above). |
+| Run 9 (5 Dec) | Citations | Sections **matched by NEXA** to a curriculum passage or outcome count as linked | Questions and outcomes restated without their marker are curriculum content | **Easier**. The AI-only share is reported beside it: 93% in run 9, so the target was met without the matching. |
+
+Thresholds themselves (90%, 100%, p95 ≤ 180 s) were never lowered.
+
 ## How it went live
 
 1. Deploy on the DGX (no new dependencies). Start with `sudo -v`: `deploy.sh` restarts services with `sudo -n`, which is refused once the sudo password has expired.

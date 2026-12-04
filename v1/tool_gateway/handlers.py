@@ -759,8 +759,9 @@ async def content_media(args: dict[str, Any], call: Call) -> dict[str, Any]:
     prov = {"generator": media.SERVICE, "version": media.VERSION, "run_id": run_id, "grade": grade, "topic": topic[:120]}
     markers = args.get("markers")
     allowed = set(re.findall(r"\[(S\d+)\]", markers)) if markers is not None else None
+    evaluating = not media.AI_DIAGRAMS and media.EVALUATION_ROLE in (call.principal.roles if call else ())
     if kind == "diagram":
-        if not media.AI_DIAGRAMS:
+        if not media.AI_DIAGRAMS and not evaluating:
             from .media.diagrams import ALIASES, spec_from_text
             try:
                 raw = spec_from_text(args.get("spec") or "")
@@ -800,6 +801,9 @@ async def content_media(args: dict[str, Any], call: Call) -> dict[str, Any]:
             *([f"- Caption: {s['caption']}"] if s["caption"] else []),
             f"- Alt text: {s['alt_text']}",
             f"- Label on the asset: \"{media.LABEL}\"",
+            *(["- Made in evaluation mode: AI-designed diagrams are switched off for teachers; this one was made for "
+               "NEXA's accuracy evaluation and teacher validation."]
+              if evaluating and s["type"] not in media.ALWAYS_ON else []),
             *(["- Independent check: passed. A separate AI step compared every element with the passage it cites: "
                "none contradicts the curriculum or belongs to another concept"
                + (", and the steps are in order." if s["type"] in ("flow", "cycle") else ".")]

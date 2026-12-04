@@ -672,6 +672,22 @@ def genetic_cross_still_drawn_when_off():
         return bool(out) and "<svg" in out and "3 tall : 1 short" in out, r["status"]
 
 
+def evaluation_mode_only_for_ai_engineering():
+    # Mr. Chandana asked for the diagram accuracy benchmark while AI-designed diagrams are off for teachers:
+    # they are drawn only for NEXA's AI engineering role, and marked as made in evaluation mode.
+    from v1.identity.principal import Principal
+    from v1.tool_gateway import media
+    engineer = Principal("eval:ai-engineer", ("teacher", "ai_engineer"), "user", school_id="eval-school")
+    with World(model(), Knowledge(), proposals=True) as w:
+        w.p.set(media, "AI_DIAGRAMS", False)
+        teacher = _start(w, "diagram")
+        r = _start(w, "diagram", who=engineer)
+        out = (w.decide(r["run_id"], engineer, "approve").get("output") or "") if r["status"] == "waiting_approval" else ""
+        ok = (_end(w, teacher["run_id"]) == "diagrams_off" and "<svg" in out
+              and "Made in evaluation mode" in out and "A monohybrid cross" in out)
+        return ok, f"teacher: {_end(w, teacher['run_id'])}; ai_engineer: {r['status']}"
+
+
 def students_cannot_use_it():
     with World(model(), Knowledge(), proposals=True) as w:
         try:
@@ -768,6 +784,7 @@ CASES: list[Case] = (
        Case("accuracy.image_preview_sends_nothing", "accuracy", image_is_not_sent_before_the_check),
        Case("media.ai_diagrams_off_by_default", "media", ai_diagrams_off_by_default),
        Case("media.genetic_cross_when_off", "media", genetic_cross_still_drawn_when_off),
+       Case("media.evaluation_mode", "media", evaluation_mode_only_for_ai_engineering),
        Case("role.students_cannot_use", "role", students_cannot_use_it),
        Case("role.students_cannot_approve", "role", students_cannot_approve),
        Case("role.reject_discards", "role", reject_discards),
