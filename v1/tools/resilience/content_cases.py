@@ -326,6 +326,16 @@ def outcome_section_linked_by_its_code():
                 and "all cite a source or an official outcome" in out), out[:0] or "linked"
 
 
+def prompts_list_the_markers_they_may_use():
+    # Live run 5 (4 Dec): curriculum answers with gaps ([S1], [S5]) led the model to cite [S2]-[S4]; the
+    # knowledge step now records its markers and every citing prompt lists them.
+    k = Knowledge(answer="Strong acids ionise fully [S1]. Weak acids ionise partly [S5].")
+    with World(model(), k, proposals=True) as w:
+        _start(w, "lesson_text")
+        p = next(c["prompt"] for c in w.model.calls if "use exactly these Markdown headings" in c["prompt"])
+        return ("The only source markers you may use: [S1], [S5]. The numbering may have gaps" in p), p[:0] or "listed"
+
+
 def prompts_ask_for_a_marker_in_every_section():
     with World(model(), Knowledge(), proposals=True) as w:
         _start(w, "brief")
@@ -699,6 +709,7 @@ CASES: list[Case] = (
        Case("provenance.uncited_section_flagged", "provenance", uncited_section_flagged_for_the_teacher),
        Case("provenance.marker_in_every_section", "provenance", prompts_ask_for_a_marker_in_every_section),
        Case("provenance.outcome_code_links", "provenance", outcome_section_linked_by_its_code),
+       Case("provenance.markers_listed", "provenance", prompts_list_the_markers_they_may_use),
        Case("provenance.media_record", "provenance", media_provenance_and_label),
        Case("provenance.media_apart_from_curriculum", "provenance", generated_media_kept_apart_from_curriculum),
        Case("provenance.nothing_stored", "provenance", nothing_is_stored_or_published),

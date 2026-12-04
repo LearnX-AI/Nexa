@@ -337,7 +337,7 @@ def test_table_cells_are_wrapped_or_refused_never_cut():
                       label=media.LABEL, provenance={}, allowed={"S1"})
     assert "most molecules intact" in ok["svg"].replace("</tspan><tspan", " ").replace("x=", "") or "intact" in ok["svg"]
     with pytest.raises(media.DiagramError, match="too long"):
-        media.render({**base, "rows": [["a", "b", "x " * 50 + "[S1]"]]}, label=media.LABEL, provenance={}, allowed={"S1"})
+        media.render({**base, "rows": [["a", "b", "x " * 70 + "[S1]"]]}, label=media.LABEL, provenance={}, allowed={"S1"})
 
 
 def test_documents_fit_the_run_limit_by_shortening_sources_only():
@@ -351,3 +351,11 @@ def test_documents_fit_the_run_limit_by_shortening_sources_only():
                                          "run_id": "wfr_1"}, None))["document"]
     assert len(doc) <= DOC_LIMIT and "Alleles separate into gametes [S2]" in doc
     assert body.strip() in doc and "Curriculum sources shortened to fit" in doc
+
+
+def test_long_table_cells_wrap_over_four_lines():
+    r = media.render({"type": "table", "title": "T", "concept": "C", "columns": ["Property", "Strong acid", "Weak acid"],
+                      "rows": [["Dissociation in water", "Fully dissociates into ions",
+                                "Only partially dissociates, with most of the molecules staying whole in the water [S1]"]]},
+                     label=media.LABEL, provenance={}, allowed={"S1"})
+    assert "whole" in r["svg"] and len(r["svg"]) <= 7000

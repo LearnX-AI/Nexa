@@ -317,6 +317,8 @@ def live(url: str, school: str, out_dir: str) -> int:
         print(f"  {'ok  ' if acc else ('refused' if not delivered else 'WRONG')} {it['id']:<20} {end:<17}"
               f"{' (corrected once)' if fixed else ''}"
               + (f"\n      missing {missing} wrong {wrong}" if delivered and not acc else "")
+              + "".join(f"\n      matched: {rec[max(0, m.start() - 60):m.end() + 40]!r}"
+                        for x in wrong for m in [re.search(x, rec, re.I)] if m)
               + (f"\n      {_why_refused(r)}" if not delivered else ""))
     delivered = [x for x in brows if x["delivered"]]
     diagrams = [x for x in rows if x["task"] == "diagram"]

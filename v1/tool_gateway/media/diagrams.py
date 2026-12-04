@@ -202,9 +202,9 @@ def normalise(spec: dict) -> dict:
             cells = r if isinstance(r, list) else ([v for k, v in r.items() if k != "source"] if isinstance(r, dict) else [r])
             cells = [_src(str(c)) for c in cells]
             row_src.append(extra + [m for _, ms in cells for m in ms])
-            long = [str(c) for c, _ in cells if len(str(c)) > 80]
+            long = [str(c) for c, _ in cells if len(str(c)) > 120]
             if long:
-                raise DiagramError(f"a table cell is too long ('{long[0][:40]}…', over 80 characters): shorten it")
+                raise DiagramError(f"a table cell is too long ('{long[0][:40]}…', over 120 characters): shorten it")
             rs.append([str(c).strip() for c, _ in cells])
         rows, out["element_sources"] = rs, row_src
         if any(len(r) != len(cols) for r in rows):
@@ -411,12 +411,14 @@ def _bar(s: dict) -> tuple[str, int]:
 
 def _table(s: dict) -> tuple[str, int]:
     cols, rows = s["columns"], s["rows"]
-    left, top, rh = 30, 70, 58
+    left, top = 30, 70
     cw = (W - 2 * left) / len(cols)
     per_line = max(6, int(cw / 7.5))
     for cell in [*cols, *(c for r in rows for c in r)]:
-        if len(_wrap(cell, per_line, 99)) > 3:
+        if len(_wrap(cell, per_line, 99)) > 4:
             raise DiagramError(f"the text '{cell[:40]}' does not fit its table cell: shorten it or use fewer columns")
+    most = max(len(_wrap(c, per_line, 99)) for c in [*cols, *(c for r in rows for c in r)] if c) if rows else 1
+    rh = 22 + 16 * max(1, most)
     out = []
     for r in range(len(rows) + 1):
         y = top + r * rh
@@ -425,7 +427,7 @@ def _table(s: dict) -> tuple[str, int]:
         cells = cols if r == 0 else rows[r - 1]
         for c, val in enumerate(cells):
             out.append(_text(left + c * cw + cw / 2, y + rh / 2, val, 13, weight="bold" if r == 0 else "normal",
-                             width=per_line, lines=3))
+                             width=per_line, lines=4))
     for c in range(1, len(cols)):
         x = left + c * cw
         out.append(f"<line x1='{x:.1f}' y1='{top}' x2='{x:.1f}' y2='{top + (len(rows) + 1) * rh}' stroke='{LINE}' stroke-width='1'/>")

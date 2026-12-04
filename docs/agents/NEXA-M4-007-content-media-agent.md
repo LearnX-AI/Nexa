@@ -295,6 +295,30 @@ There was also a renderer bug: table cells were cut at 40 characters mid-word.
 
 **Fix (`teaching_document` 1.6.0):** documents stay under 7,000 characters by shortening the Curriculum sources section. Whole lines are kept, the ones the document cites first, with a note that the full curriculum answer is in the run's lookup step. The generated content is never cut. The live eval prints the run's error when a diagram fails after review.
 
+## Live run 5 (4 Dec 2026, workflow 1.6.0, teaching_document 1.6.0)
+
+**Diagram measures met:**
+
+- delivered **78%** (threshold 75%);
+- benchmark diagrams accurate, of those delivered: **90%** (9 of 10);
+- every other measure as before.
+
+**Two text measures missed:**
+
+- drafts reaching review: 67%;
+- curriculum linkage: 89%.
+
+**The cause:** three drafts (a brief, an image's notes, a diagram) cited markers the curriculum answer did not have. The answers had gaps in their numbering (only [S1] and [S5]), and the model cited [S2]–[S4], even after being told twice. Run 2 had the same pattern; runs 3 and 4 did not.
+
+The acids table was refused twice for one cell over 80 characters. The pH scale diagram was marked WRONG; the evaluation did not show the matching text.
+
+**Fixes (workflow 1.7.0):**
+
+- **The workflow engine's knowledge step records its answer's markers** (`steps.<id>.markers`).
+- **Every citing prompt lists them:** "The only source markers you may use: [S1], [S5]. The numbering may have gaps."
+- **Table cells:** up to 120 characters, wrapped over four lines.
+- **The live eval** prints the text a WRONG diagram matched.
+
 ## How it went live
 
 1. Deploy on the DGX (no new dependencies). Start with `sudo -v`: `deploy.sh` restarts services with `sudo -n`, which is refused once the sudo password has expired.

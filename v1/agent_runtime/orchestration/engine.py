@@ -1089,7 +1089,10 @@ async def _knowledge(run: Run, step: wfm.KnowledgeStep, ctx, timeout: float) -> 
         if data2.get("status") in ("grounded", "grounded_weak"):
             body, data = body2, data2
     ev = data.get("evidence") or []
+    marks = sorted(set(CITE.findall(data.get("answer", "") or "")), key=lambda m: int(re.sub(r"\D", "", m) or 0))
     rec = {"output": data.get("answer", ""), "answer": data.get("answer", ""), "question": body["question"],
+           # the markers a step citing this answer may use; the numbering can have gaps (NEXA-M4-007)
+           "markers": ", ".join(marks) or "none",
            "status": data.get("status"),
            "confidence": data.get("confidence"), "citations": len(data.get("citations") or ev),
            "latency_ms": int((time.monotonic() - t0) * 1000)}
