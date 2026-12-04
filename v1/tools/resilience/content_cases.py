@@ -36,7 +36,9 @@ SPEC = {"type": "flow", "title": "A monohybrid cross", "concept": "Mendel's law 
         "steps": ["Pure-breeding parents [S1]", "F1: all tall [S1]", "F2: 3 tall : 1 short [S1]"],
         "caption": "Mendel's cross of tall and short pea plants.", "alt_text": "Three steps of a monohybrid cross."}
 # The independent checker's replies
-PASS = '{"elements": [{"n": 1, "verdict": "consistent"}, {"n": 2, "verdict": "consistent"}], "order_ok": true}'
+Q = '"quote": "chloroplasts capture light"'   # words that are in the sandbox curriculum answer
+PASS = ('{"elements": [{"n": 1, "verdict": "consistent", ' + Q + '}, {"n": 2, "verdict": "consistent", ' + Q + '}, '
+        '{"n": 3, "verdict": "consistent", ' + Q + '}], "order_ok": true}')
 FAIL = ('{"elements": [{"n": 1, "verdict": "consistent"}, {"n": 4, "verdict": "off_topic", '
         '"why": "independent assortment is a second law; this is a monohybrid cross"}], "order_ok": true}')
 
@@ -545,15 +547,28 @@ def every_element_shown_with_its_source():
 def not_in_passage_is_flagged_not_blocked():
     # Live run 2 (3 Dec): the checker blocked correct diagrams for wording. An element it cannot find in its
     # passage is now shown to the teacher to check; only contradicted or off-topic elements block.
-    unsure = '{"elements": [{"n": 1, "verdict": "consistent"}, {"n": 3, "verdict": "not_in_passage"}], "order_ok": true}'
+    unsure = ('{"elements": [{"n": 1, "verdict": "consistent", ' + Q + '}, {"n": 3, "verdict": "not_in_passage"}], '
+              '"order_ok": true}')
     with World(model(check=unsure), Knowledge(), proposals=True) as w:
         r = _start(w, "diagram")
         p = w.path(r["run_id"])
         out = (w.decide(r["run_id"], TEACHER, "approve").get("output") or "") if r["status"] == "waiting_approval" else ""
         ok = ("media_fix" not in p and "<svg" in out
-              and "For you to check: the checker could not find these elements in their cited passage" in out
-              and "3 ('F2: 3 tall : 1 short')" in out)
+              and "For you to check: the checker could not confirm these elements" in out
+              and "3 ('F2: 3 tall : 1 short')" in out and "1 ('Pure-breeding parents')" not in out)
         return ok, " > ".join(p[-5:])
+
+
+def an_invented_quote_is_flagged():
+    # Live diagnostic (4 Dec): the checker called "NaOH is a strong acid" consistent, citing a passage that lists
+    # HNO3. A "consistent" whose quote is not in the curriculum text is flagged for the teacher.
+    invented = ('{"elements": [{"n": 1, "verdict": "consistent", ' + Q + '}, {"n": 2, "verdict": "consistent", '
+                '"quote": "NaOH is a strong acid"}], "order_ok": true}')
+    with World(model(check=invented), Knowledge(), proposals=True) as w:
+        r = _start(w, "diagram")
+        out = (w.decide(r["run_id"], TEACHER, "approve").get("output") or "") if r["status"] == "waiting_approval" else ""
+        return ("2 ('F1: all tall')" in out and "could not confirm these elements" in out
+                and "1 ('Pure-breeding parents')" not in out), out[:0] or "flagged"
 
 
 def contradiction_blocks():
@@ -700,6 +715,7 @@ CASES: list[Case] = (
        Case("accuracy.listed_problem_fails", "accuracy", a_listed_problem_fails_whatever_the_verdict),
        Case("accuracy.not_in_passage_flagged", "accuracy", not_in_passage_is_flagged_not_blocked),
        Case("accuracy.contradiction_blocks", "accuracy", contradiction_blocks),
+       Case("accuracy.invented_quote_flagged", "accuracy", an_invented_quote_is_flagged),
        Case("accuracy.checker_sees_only_elements", "accuracy", checker_sees_only_the_elements),
        Case("accuracy.failing_twice_refused", "accuracy", failing_twice_is_refused),
        Case("accuracy.unsourced_gets_one_fix", "accuracy", unsourced_or_wrong_marker_gets_one_fix),

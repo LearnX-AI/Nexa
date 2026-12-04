@@ -92,8 +92,13 @@ def _problems(text: str) -> list[str]:
         d, _ = json.JSONDecoder().raw_decode(text[i:]) if i >= 0 else ({}, 0)
     except json.JSONDecodeError:
         return [f"unreadable checker reply: {(text or '')[:120]!r}"]
-    return [f"{str(p.get('element'))[:50]}: {p.get('issue')} ({str(p.get('why') or '')[:90]})"
-            for p in (d.get("problems") or []) if isinstance(p, dict)]
+    out = [f"{str(p.get('element'))[:50]}: {p.get('issue')} ({str(p.get('why') or '')[:90]})"
+           for p in (d.get("problems") or []) if isinstance(p, dict)]
+    out += [f"element {e.get('n')}: {e.get('verdict')} ({str(e.get('why') or '')[:110]})"
+            for e in (d.get("elements") or []) if isinstance(e, dict) and e.get("verdict") != "consistent"]
+    if d.get("order_ok") is False:
+        out.append("steps out of order")
+    return out
 
 
 def _why_refused(r: dict) -> str:

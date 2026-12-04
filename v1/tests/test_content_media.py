@@ -314,8 +314,27 @@ def test_the_live_eval_prints_the_checkers_reasons():
 
 def test_flags_and_passages():
     from v1.tool_gateway.handlers import _flags, _passages
-    ps = _passages("Adenine pairs with thymine [S1]. Guanine pairs with cytosine [S2]. More on A [S1].")
-    assert ps["S1"].startswith("Adenine pairs with thymine") and "More on A" in ps["S1"] and ps["S2"].startswith("Guanine")
+    ps = _passages("Key facts:\n* Adenine pairs with thymine [S1]\n* Guanine pairs with cytosine [S2]\n* More on A [S1]")
+    assert ps["S1"] == "Adenine pairs with thymine / More on A" and ps["S2"] == "Guanine pairs with cytosine"
     chk = '{"elements": [{"n": 2, "verdict": "not in passage"}, {"n": 9, "verdict": "not_in_passage"}], "order_ok": true}'
     assert _flags(chk, ["a", "b"]) == ["2 ('b')"]
     assert _flags("not json", ["a"]) == []
+
+
+def test_passages_are_whole_and_quotes_are_verified():
+    from v1.tool_gateway.handlers import _passages, _quote_found
+    long = "* Recessive allele: produces its phenotype only when the organism is homozygous for it [S1]"
+    assert _passages("intro\n" + long)["S1"].endswith("homozygous for it")      # not cut mid-sentence
+    answer = "* Strong acids include HCl, H2SO4 and HNO3 [S3]"
+    assert _quote_found("strong acids include HCl, H2SO4", answer)
+    assert not _quote_found("NaOH is a strong acid", answer) and not _quote_found("HCl", answer)   # too short
+
+
+def test_table_cells_are_wrapped_or_refused_never_cut():
+    base = {"type": "table", "title": "T", "concept": "C", "columns": ["Property", "Strong acid", "Weak acid"]}
+    ok = media.render({**base, "rows": [["Dissociation in water", "Fully dissociates into ions",
+                                         "Only partially dissociates, with most molecules intact [S1]"]]},
+                      label=media.LABEL, provenance={}, allowed={"S1"})
+    assert "most molecules intact" in ok["svg"].replace("</tspan><tspan", " ").replace("x=", "") or "intact" in ok["svg"]
+    with pytest.raises(media.DiagramError, match="too long"):
+        media.render({**base, "rows": [["a", "b", "x " * 50 + "[S1]"]]}, label=media.LABEL, provenance={}, allowed={"S1"})
