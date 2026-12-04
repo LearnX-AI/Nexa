@@ -114,6 +114,8 @@ def _why_refused(r: dict) -> str:
         res = (steps.get(k) or {}).get("result") or {}
         if res.get("status") == "invalid":
             out.append(f"{k}: {res.get('reason')}")
+    if r.get("why"):
+        out.append(f"run {r.get('status')}: {r['why'][:300]}")
     return "\n      ".join(out) or (r.get("output") or "")[:240]
 
 

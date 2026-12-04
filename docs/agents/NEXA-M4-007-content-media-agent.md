@@ -287,6 +287,14 @@ There was also a renderer bug: table cells were cut at 40 characters mid-word.
 
 **The limit this shows:** an AI checker can be confidently wrong in both directions. Quote verification turns one kind of hallucination into a visible flag, but it cannot guarantee a correct diagram. For school deployment, teacher review stays mandatory, and a teacher-verified library of core diagrams is recommended.
 
+## Diagram accuracy, live run 4 (4 Dec 2026, workflow 1.6.0)
+
+- **Benchmark diagrams accurate, of those delivered: 100%** (8 of 8, including the acids table that was wrong in run 3).
+- **Diagrams delivered: 67%** (threshold 75%). Most of the shortfall was not the checker. Four diagrams, the genetic crosses among them, stopped with `StateError`: the details-aware lookup returns longer curriculum answers, and the document (generated content, the media record and the full Curriculum sources) went over the 8,000-character limit a run keeps per value.
+- **CT scan** was refused again, and one Physics diagram omitted source markers twice.
+
+**Fix (`teaching_document` 1.6.0):** documents stay under 7,000 characters by shortening the Curriculum sources section. Whole lines are kept, the ones the document cites first, with a note that the full curriculum answer is in the run's lookup step. The generated content is never cut. The live eval prints the run's error when a diagram fails after review.
+
 ## How it went live
 
 1. Deploy on the DGX (no new dependencies). Start with `sudo -v`: `deploy.sh` restarts services with `sudo -n`, which is refused once the sudo password has expired.
