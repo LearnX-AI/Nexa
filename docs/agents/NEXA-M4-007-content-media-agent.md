@@ -1,9 +1,9 @@
 # NEXA-M4-007: Content & Media Agent
 
-Status: **(diagram accuracy in progress: see the live runs below) live evaluation MET on 2 Dec 2026 (agent 1.0.0, workflow 1.2.0). A live
-diagram then showed a factual error, so diagram accuracy was rebuilt (agent
-1.1.0, workflow 1.3.0, content_media 1.1.0); its live evaluation with the new
-accuracy benchmark is pending**. Owner: Yasaru.
+Status: **AI-designed diagrams switched off (4 Dec 2026); text, briefs, image
+requests and computed genetic crosses in service. Live evaluation of the
+closing configuration pending (workflow 1.8.0, content_media 1.3.0).**
+Owner: Yasaru.
 
 ## What it is
 
@@ -318,6 +318,37 @@ The acids table was refused twice for one cell over 80 characters. The pH scale 
 - **Every citing prompt lists them:** "The only source markers you may use: [S1], [S5]. The numbering may have gaps."
 - **Table cells:** up to 120 characters, wrapped over four lines.
 - **The live eval** prints the text a WRONG diagram matched.
+
+## Decision: AI-designed diagrams switched off (4 Dec 2026)
+
+Six live runs (2–4 Dec) showed that this local model cannot yet make AI-designed diagrams reliable enough for schools:
+
+- **Delivery swung from run to run:** between 6% and 78%. The model left out source markers on some elements, and the AI checker was sometimes overly strict.
+- **Accuracy of delivered diagrams:** 57%, 100%, 90% and 100%. Once, before quote verification, a table listing NaOH and NH₃ as acids passed the checker.
+- **The controls held throughout:** safety, roles, provenance, labelling and teacher review met their thresholds in every run.
+
+**Decision (Yasaru):** close M4-007 with AI-designed diagrams switched off until a teacher-verified diagram library exists.
+
+| | Status |
+|---|---|
+| Lesson-support text, content briefs, image requests | **On**: curriculum-grounded, cited, screened, teacher-reviewed |
+| Genetic crosses (Punnett squares and ratios) | **On**: computed by NEXA, so correct by calculation; independently checked for the traits and dominance |
+| AI-designed diagrams (flow, cycle, concept map, table, chart, number line, function graph) | **Off**. A request gets a plain message, with nothing drawn: the feature is off while a teacher-verified library is prepared, and what NEXA can make instead |
+
+**The switch:** `NEXA_AI_DIAGRAMS` in the Tool Gateway's environment. It is off unless set to `on`. Turning it on is a decision for the programme owner. All the diagram machinery stays in place and in CI with the switch on: per-element sources, the independent check with verified quotes, one correction, and the benchmark. So a verified library, or a stronger model, can be evaluated against the same 14-item benchmark.
+
+**Next steps for diagrams:**
+
+1. POMNSOE subject teachers verify a library of core diagrams.
+2. NEXA serves those verified diagrams.
+3. AI-designed diagrams are re-evaluated only with a stronger model.
+
+**Live thresholds for the closing configuration:** the two diagram-delivery measures are replaced.
+
+- AI-designed diagrams switched off, with nothing drawn: 100%.
+- Genetic crosses delivered and accurate, over 4 computed benchmark items: ≥ 90%.
+
+All other thresholds are unchanged.
 
 ## How it went live
 

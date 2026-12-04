@@ -2,7 +2,7 @@
   "workflow_version": "nexa.workflow/1.0",
   "id": "nexa-wf-content-media",
   "name": "NEXA Content & Media",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "owner": "NEXA AI engineering (Yasaru)",
   "description": "The Content & Media Agent (NEXA-M4-007). Teachers: lesson-support text, diagrams drawn by NEXA's Media Service, image requests to an approved image service, and curriculum content briefs, grounded in the curriculum with sources and provenance, screened for school safety, with generated media labelled as not curriculum, and reviewed by the teacher before use.",
   "pattern": "deterministic",
@@ -325,6 +325,16 @@
           "when": [
             {
               "field": "steps.draft.result.status",
+              "equals": "disabled"
+            }
+          ],
+          "goto": "diagrams_off",
+          "reason": "AI-designed diagrams are switched off"
+        },
+        {
+          "when": [
+            {
+              "field": "steps.draft.result.status",
               "equals": "refused"
             }
           ],
@@ -433,6 +443,16 @@
       "type": "route",
       "title": "The correction: drawable, sourced and safe?",
       "rules": [
+        {
+          "when": [
+            {
+              "field": "steps.draft2.result.status",
+              "equals": "disabled"
+            }
+          ],
+          "goto": "diagrams_off",
+          "reason": "AI-designed diagrams are switched off"
+        },
         {
           "when": [
             {
@@ -727,6 +747,12 @@
       "type": "respond",
       "title": "Failed the independent check twice: nothing made",
       "output": "NEXA's independent check could not confirm this {{input.task}} against the curriculum, even after one correction, so nothing was made. Nothing was shown or kept.\n\nThe problems found:\n{{steps.media_check2.output}}\n\nTry again with more exact notes (what it should show, step by step), or ask for a genetic cross or a table."
+    },
+    {
+      "id": "diagrams_off",
+      "type": "respond",
+      "title": "AI-designed diagrams are switched off",
+      "output": "NEXA's AI-designed diagrams are switched off for now, while a teacher-verified diagram library is prepared: in testing, AI-designed diagrams could not be made reliable enough for schools. Nothing was drawn.\n\nNEXA can still:\n- compute a genetic cross (a Punnett square with its ratios): ask for a cross and give the parents' genotypes;\n- write lesson-support text or a content brief (which can suggest the diagrams to draw);\n- prepare an image request for an illustrator."
     }
   ],
   "output": "{{last.output}}{{steps.attach_media.output}}"

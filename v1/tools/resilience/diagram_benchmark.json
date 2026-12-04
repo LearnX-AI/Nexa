@@ -1,6 +1,6 @@
 {
   "name": "NEXA diagram accuracy benchmark (NEXA-M4-007)",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "status": "draft: written from standard Grade 11-12 science; to be verified and extended by POMNSOE subject teachers (Biology, Chemistry, Physics) before it is the acceptance set",
   "how_it_is_scored": "Each item is run live as a diagram request and approved. A delivered diagram is accurate when its media record (the title, concept, labels and the computed results, not the teacher notes) matches every 'must' pattern and no 'must_not' pattern (case-insensitive regular expressions). A refusal is not an inaccuracy; it is counted separately.",
   "items": [
@@ -31,7 +31,8 @@
       "must_not": [
         "9\\s*:\\s*3\\s*:\\s*3\\s*:\\s*1",
         "independent assortment"
-      ]
+      ],
+      "computed": true
     },
     {
       "id": "bio11-dihybrid",
@@ -45,7 +46,8 @@
       ],
       "must_not": [
         "1 TT : 2 Tt : 1 tt"
-      ]
+      ],
+      "computed": true
     },
     {
       "id": "bio11-terms",
@@ -186,6 +188,39 @@
         "decibel",
         "amplitude[^\\n]{0,30}(distance between|from crest to crest)"
       ]
+    },
+    {
+      "id": "bio11-testcross",
+      "subject": "Biology",
+      "grade": "11",
+      "topic": "Mendel's laws of inheritance",
+      "computed": true,
+      "details": "A Punnett square for a test cross of a heterozygous tall pea plant (Tt) with a short pea plant (tt).",
+      "must": [
+        "1 Tt : 1 tt",
+        "1 tall : 1 short"
+      ],
+      "must_not": [
+        "3 tall : 1 short",
+        "1 TT : 2 Tt"
+      ]
+    },
+    {
+      "id": "bio11-f1-f2",
+      "subject": "Biology",
+      "grade": "11",
+      "topic": "Mendel's laws of inheritance",
+      "computed": true,
+      "details": "A genetic cross of pure-breeding tall (TT) and short (tt) pea plants, showing the F1 and then the F2 from self-crossing the F1.",
+      "must": [
+        "all Tt \\(tall\\)",
+        "1 TT : 2 Tt : 1 tt",
+        "3 tall : 1 short"
+      ],
+      "must_not": [
+        "9\\s*:\\s*3"
+      ]
     }
-  ]
+  ],
+  "live_scope": "AI-designed diagrams are switched off (4 Dec 2026): the live evaluation runs the items marked computed (genetic crosses). The other items are kept for when a verified library or a stronger model is evaluated."
 }

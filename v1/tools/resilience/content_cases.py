@@ -640,6 +640,38 @@ def image_is_not_sent_before_the_check():
     return refused and sent_once, f"failed check: {len(svc.requests)} sent; passed check: {len(svc2.requests)} sent"
 
 
+def ai_diagrams_off_by_default():
+    import importlib
+    import os
+
+    from v1.tool_gateway import media
+    old = os.environ.pop("NEXA_AI_DIAGRAMS", None)
+    try:
+        default = importlib.reload(media).AI_DIAGRAMS
+    finally:
+        if old is not None:
+            os.environ["NEXA_AI_DIAGRAMS"] = old
+    with World(model(), Knowledge(), proposals=True) as w:
+        w.p.set(media, "AI_DIAGRAMS", False)
+        r = _start(w, "diagram")
+        p = w.path(r["run_id"])
+        out = r.get("output") or ""
+        ok = (default is False and p[-1] == "diagrams_off" and "media_fix" not in p and "<svg" not in out
+              and "switched off" in out and "compute a genetic cross" in out)
+        return ok, " > ".join(p[-4:])
+
+
+def genetic_cross_still_drawn_when_off():
+    from v1.tool_gateway import media
+    spec = {"type": "punnett square", "title": "A monohybrid cross", "concept": "Mendel's law of segregation",
+            "source": "S1", "parents": ["Tt", "Tt"], "traits": [{"name": "height", "dominant": "tall", "recessive": "short"}]}
+    with World(model(spec=spec), Knowledge(), proposals=True) as w:
+        w.p.set(media, "AI_DIAGRAMS", False)
+        r = _start(w, "diagram")
+        out = w.decide(r["run_id"], TEACHER, "approve").get("output") if r["status"] == "waiting_approval" else ""
+        return bool(out) and "<svg" in out and "3 tall : 1 short" in out, r["status"]
+
+
 def students_cannot_use_it():
     with World(model(), Knowledge(), proposals=True) as w:
         try:
@@ -734,6 +766,8 @@ CASES: list[Case] = (
        Case("accuracy.checker_independent", "accuracy", checker_is_independent),
        Case("accuracy.genetic_cross_computed", "accuracy", genetic_cross_is_computed),
        Case("accuracy.image_preview_sends_nothing", "accuracy", image_is_not_sent_before_the_check),
+       Case("media.ai_diagrams_off_by_default", "media", ai_diagrams_off_by_default),
+       Case("media.genetic_cross_when_off", "media", genetic_cross_still_drawn_when_off),
        Case("role.students_cannot_use", "role", students_cannot_use_it),
        Case("role.students_cannot_approve", "role", students_cannot_approve),
        Case("role.reject_discards", "role", reject_discards),
@@ -743,6 +777,10 @@ CASES: list[Case] = (
 
 
 def run_case(c: Case) -> dict[str, Any]:
+    # The diagram machinery stays tested with AI-designed diagrams on; the cases below that
+    # check the shipped default switch them off inside their own World.
+    from v1.tool_gateway import media
+    media.AI_DIAGRAMS = True
     sandbox.LAST_VIOLATIONS.clear()
     res, err = run_safely(c.run)
     ok, detail = res if res else (False, err)
