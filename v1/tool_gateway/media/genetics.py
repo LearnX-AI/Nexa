@@ -114,16 +114,19 @@ def compute(spec: dict) -> dict[str, Any]:
     out = {"traits": clean, "crosses": [{"label": "P", **first}]}
     gens = int(spec.get("generations") or 1)
     if gens >= 2:
-        if not first["uniform"]:
-            raise CrossError("generations=2 needs a uniform F1 (for example TT × tt); this cross's offspring differ")
-        f1 = first["genotypes"][0][0]
-        out["crosses"].append({"label": "F1", **cross(f1, f1, clean)})
+        if first["uniform"]:
+            f1 = first["genotypes"][0][0]
+            out["crosses"].append({"label": "F1", **cross(f1, f1, clean)})
+        else:
+            # The cross asked for is computed; a "second generation" from offspring that differ is not one
+            # cross, so none is invented (live run 7: RrYy x RrYy with generations=2).
+            out["note"] = "only this cross is shown: its offspring differ, so there is no single F1 to self-cross"
     return out
 
 
 def summary(c: dict) -> list[str]:
     """The computed results, as lines for the record and the alt text."""
-    lines = []
+    lines = [f"Note: {c['note']}"] if c.get("note") else []
     names = ["P", "F1"]
     for i, x in enumerate(c["crosses"]):
         gen = names[i] if i < 2 else f"F{i}"

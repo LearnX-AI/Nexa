@@ -350,6 +350,14 @@ Six live runs (2–4 Dec) showed that this local model cannot yet make AI-design
 
 All other thresholds are unchanged.
 
+## Live run 7 (4 Dec 2026, workflow 1.8.0: AI-designed diagrams off)
+
+Every measure passed except three:
+
+- **"Diagrams switched off" at 83%:** an evaluation bug. For one course the model chose a genetic cross, which is computed and deliberately still on. The measure now counts that as correct.
+- **"Genetic crosses accurate" at 75%:** a dihybrid cross (RrYy × RrYy) was refused because the model asked for two generations. The calculator required a uniform F1. Now it computes the cross asked for and notes that there is no single F1 to self-cross; it invents nothing.
+- **Curriculum linkage at 89%** (threshold 90%). Across runs 3–7 it was 94%, 94%, 89%, 85% and 89%, with every uncited section flagged to the teacher (100%).
+
 ## How it went live
 
 1. Deploy on the DGX (no new dependencies). Start with `sudo -v`: `deploy.sh` restarts services with `sudo -n`, which is refused once the sudo password has expired.
