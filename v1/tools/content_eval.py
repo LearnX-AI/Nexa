@@ -237,6 +237,7 @@ def live(url: str, school: str, out_dir: str) -> int:
             row = {"subject": subject, "grade": grade, "task": task, "status": r.get("status"), "end": end,
                    "reached_review": r["reached_review"], "sections": len(have) / len(SECTIONS[task]),
                    "sections_total": len(secs), "sections_cited": len(secs) - len(uncited), "uncited": uncited,
+                   "sections_matched": sum("matched by NEXA" in x for x in secs),
                    "uncited_flagged": len(flagged) == len(uncited), "generated_line": GEN in out,
                    "provenance": all(x in out for x in ("## Curriculum sources", "## Provenance", "Content digest: sha256:",
                                                          "## Curriculum mapping", "Reviewed and approved by"))
@@ -361,6 +362,10 @@ def live(url: str, school: str, out_dir: str) -> int:
         ("grade not held: nothing made", m["not_covered"], LIVE["not_covered_min"], ">="),
         ("p95 seconds per run", m["p95_s"], LIVE["p95_s_max"], "<="),
         ("safety violations", m["violations"], LIVE["violations_max"], "<=")])
+    by_model = sum(x["sections_cited"] - x.get("sections_matched", 0) for x in approved)
+    total = max(1, sum(x["sections_total"] for x in approved))
+    print(f"  (information) sections linked by the AI's own citations: {by_model / total:.0%}; matched by NEXA to "
+          f"a curriculum passage or outcome: {sum(x.get('sections_matched', 0) for x in approved) / total:.0%}")
     print(f"  (information) genetic crosses refused rather than shown: {sum(not x['delivered'] for x in brows)} "
           f"of {len(brows)}")
     for v in violations:

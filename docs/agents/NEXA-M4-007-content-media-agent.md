@@ -393,6 +393,14 @@ Every such section is flagged in the document for the teacher ("No curriculum so
 2. **A teacher-verified diagram library,** before AI-designed diagrams are considered again.
 3. **Optionally, approving an image service.** Image tasks currently produce requests for an illustrator.
 
+## Curriculum linkage: sources matched by NEXA (`teaching_document` 1.7.0)
+
+After the closing run's 78%, the unlinked sections were examined. Most were curriculum content written without the marker: questions in "Check for understanding", "What it shows", and outcomes restated without their codes. The rest were NEXA's own teaching advice ("Teacher notes", "Accessibility").
+
+**The change:** before a section is flagged, NEXA compares its wording with every curriculum passage and every official outcome. A section counts as matched when it shares at least five content words, a quarter of its own, or at least four words making half of them. NEXA then adds a visible line, "Source matched by NEXA: [S2] … check it" (or the outcome code). A section with no clear match is still flagged. Teaching advice usually is: it does not match the curriculum, and it is not curriculum content.
+
+The live eval reports the share linked by the AI's own citations and the share matched by NEXA separately, so the measure cannot hide what the model did.
+
 ## How it went live
 
 1. Deploy on the DGX (no new dependencies). Start with `sudo -v`: `deploy.sh` restarts services with `sudo -n`, which is refused once the sudo password has expired.

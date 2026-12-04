@@ -234,6 +234,69 @@ UNCITED_FLAG = "_No curriculum source is cited in this section: check it against
 _SECTION_END = ("## Generated media", "## Curriculum mapping")
 
 
+_STOP = set("""about above after again also among an and any are because been before being between both but can
+cannot could does doing down during each from further have having here how into its itself just more most
+must not now only other ought our out over own same should some such than that the their them then there
+these they this those through under until very was were what when where which while who whom why will with
+would your you yours what students student grade lesson section question questions answer answers teacher
+teachers example examples explain describe using used use make made show shows each one two three""".split())
+
+
+def _words(t: str) -> set[str]:
+    ws = re.findall(r"[a-z0-9]+", re.sub(r"\[S\d+\]", " ", (t or "").lower()))
+    return {w[:-1] if len(w) > 4 and w.endswith("s") else w for w in ws if len(w) > 3 and w not in _STOP}
+
+
+def _match_source(text: str, sources: str, outcomes: str) -> str | None:
+    """A curriculum passage or official outcome this section's wording clearly
+    comes from: at least five shared content words, and at least a quarter of the
+    section's own. Returns the visible line naming it, or None."""
+    sec = _words(text)
+    if len(sec) < 4:
+        return None
+    best, line = 0, None
+    for cand in (sources or "").splitlines():
+        marks = list(dict.fromkeys(re.findall(r"\[(S\d+)\]", cand)))
+        n = len(sec & _words(cand))
+        if marks and n > best:
+            best, line = n, ("Source matched by NEXA: " + ", ".join(f"[{m}]" for m in marks)
+                             + ". The wording of this section matches this curriculum passage: check it.")
+    for cand in (outcomes or "").splitlines():
+        code = _TAG_CODE.search(cand)
+        n = len(sec & _words(cand))
+        if code and n > best:
+            best, line = n, (f"Official outcome matched by NEXA: {code.group(0)}. The wording of this section "
+                             "matches this outcome: check it.")
+    strong = (best >= 5 and best >= len(sec) / 4) or (best >= 4 and best >= len(sec) / 2)
+    return f"_{line}_" if line and strong else None
+
+
+def match_and_flag_sections(body: str, codes: frozenset = frozenset(), sources: str = "",
+                            outcomes: str = "") -> tuple[str, list[str], list[str]]:
+    """Every ## section of the generated part without a source marker or an
+    official outcome code: NEXA first looks for the curriculum passage or
+    outcome its wording clearly comes from, and names it in a visible line
+    ("matched by NEXA"); a section with no clear match is flagged for the
+    teacher. Returns the body, the flagged headings and the matched headings."""
+    cut = min([i for i in (body.find("\n" + e) for e in _SECTION_END) if i >= 0] or [len(body)])
+    head, tail = body[:cut], body[cut:]
+    flagged, matched, out = [], [], []
+    for part in re.split(r"(?m)^(?=## )", head):
+        m = re.match(r"## (.+)", part)
+        text = part[m.end():] if m else ""
+        linked = _TAG_MARK.search(part) or (codes and set(_TAG_CODE.findall(part)) & codes)
+        if m and re.search(r"\w", re.sub(r"(?m)^#+ .*$", "", text)) and not linked:
+            found = _match_source(text, sources, outcomes)
+            if found:
+                matched.append(m.group(1).strip())
+                part = part.rstrip("\n") + "\n\n" + found + "\n\n"
+            else:
+                flagged.append(m.group(1).strip())
+                part = part.rstrip("\n") + "\n\n" + UNCITED_FLAG + "\n\n"
+        out.append(part)
+    return "".join(out) + tail, flagged, matched
+
+
 def flag_uncited_sections(body: str, codes: frozenset = frozenset()) -> tuple[str, list[str]]:
     """Every ## section of the generated part (### subsections belong to their
     section) linked to the curriculum by neither a [S…] source marker nor one
@@ -294,8 +357,10 @@ async def teaching_document(args: dict[str, Any], call: Call) -> dict[str, Any]:
     if args.get("outcomes") is not None:
         body, corrected = check_outcome_tags(body, args.get("outcomes") or "")
     uncited: list[str] = []
+    matched: list[str] = []
     if args.get("cite_sections") == "flag":
-        body, uncited = flag_uncited_sections(body, frozenset(_TAG_CODE.findall(args.get("outcomes") or "")))
+        body, uncited, matched = match_and_flag_sections(
+            body, frozenset(_TAG_CODE.findall(args.get("outcomes") or "")), sources, args.get("outcomes") or "")
     digest = "sha256:" + hashlib.sha256(body.encode()).hexdigest()
     kind = _KINDS[args["kind"]]
     reviewed = (args.get("reviewed_by") or "").strip()
@@ -308,6 +373,8 @@ async def teaching_document(args: dict[str, Any], call: Call) -> dict[str, Any]:
               *([f"- Outcome tags checked against the curriculum mapping: {corrected} corrected to "
                  "'for teacher review' or tidied."] if args.get("outcomes") is not None else []),
               *(["- Sections citing the curriculum: every generated section was checked; "
+                 + (f"{len(matched)} without a citation matched by NEXA to a curriculum passage or outcome "
+                    f"({'; '.join(matched)}); " if matched else "")
                  + (f"{len(uncited)} without a source flagged for the teacher ({'; '.join(uncited)})."
                     if uncited else "all cite a source or an official outcome.")] if args.get("cite_sections") == "flag" else []),
               f"- NEXA run: {args['run_id'].strip()}.",
@@ -319,6 +386,7 @@ async def teaching_document(args: dict[str, Any], call: Call) -> dict[str, Any]:
     lines = head + (["## Curriculum sources", "", sources, ""] if sources else []) + tail
     doc = "\n".join(lines) + "\n"
     return {"document": doc, "digest": digest, "kind": args["kind"], "chars": len(doc), "uncited_sections": uncited,
+            "matched_sections": matched,
             "text": f"{kind}, {len(doc)} characters, {digest[:19]}"}
 
 
