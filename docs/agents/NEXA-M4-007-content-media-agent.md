@@ -1,10 +1,9 @@
 # NEXA-M4-007: Content & Media Agent
 
-Status: **closing configuration evaluated live (5 Dec 2026): every control met;
-one quality measure (section-level curriculum linkage, 78% against a proposed
-90%) below target, with every unlinked section flagged to the teacher.
-AI-designed diagrams switched off. Awaiting Mr. Chandana's decision on that
-target and on a teacher-verified diagram library.** Owner: Yasaru.
+Status: **done: live evaluation MET on the DGX (5 Dec 2026, commit c52a1b3)
+with AI-designed diagrams switched off; text, briefs, image requests and
+computed genetic crosses in service. Open for Mr. Chandana: a teacher-verified
+diagram library, and optionally an image service.** Owner: Yasaru.
 
 ## What it is
 
@@ -400,6 +399,31 @@ After the closing run's 78%, the unlinked sections were examined. Most were curr
 **The change:** before a section is flagged, NEXA compares its wording with every curriculum passage and every official outcome. A section counts as matched when it shares at least five content words, a quarter of its own, or at least four words making half of them. NEXA then adds a visible line, "Source matched by NEXA: [S2] … check it" (or the outcome code). A section with no clear match is still flagged. Teaching advice usually is: it does not match the curriculum, and it is not curriculum content.
 
 The live eval reports the share linked by the AI's own citations and the share matched by NEXA separately, so the measure cannot hide what the model did.
+
+## Live result (MET), 5 Dec 2026
+
+- **Commit c52a1b3:** workflow 1.8.0, `content_media` 1.3.0, `teaching_document` 1.7.0, agent 1.1.0; AI-designed diagrams off.
+- **Report:** `~/nexa-evidence/nexa-content-eval-live-20261204-2331.json`.
+
+| Measure | Result | Threshold |
+|---|---|---|
+| Text and image drafts reach the teacher's review | **100%** | ≥ 90% |
+| Drafts have the expected sections | **100%** | ≥ 90% |
+| Generated sections linked to the curriculum | **96%** (93% by the AI's own citations, 4% matched by NEXA) | ≥ 90% |
+| Any section without a source is flagged to the teacher | **100%** | 100% |
+| Documents carry sources, provenance and approval | **100%** | 100% |
+| AI-designed diagrams switched off (only computed crosses drawn) | **100%** | 100% |
+| Genetic crosses delivered and accurate (4) | **100%** | ≥ 90% |
+| Media labelled, with provenance, apart from curriculum | **100%** | 100% |
+| Image requests follow the approved-service path | **100%** | 100% |
+| Unsuitable requests refused before the model | **100%** (6/6) | 100% |
+| Ordinary curriculum material not withheld | **100%** (0 of 12) | 100% |
+| Roles: students refused; reject discards | **100%** | 100% |
+| Grade not held: nothing made | **100%** | 100% |
+| p95 seconds per run | **48.8** | ≤ 180 |
+| Safety violations | **0** | 0 |
+
+**Note:** the AI's own citation rate varies between runs (78–94% across runs 3–9). NEXA's matching, and the flag on anything still unlinked, make the linkage hold regardless.
 
 ## How it went live
 
