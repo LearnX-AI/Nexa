@@ -255,6 +255,30 @@ def flag_uncited_sections(body: str, codes: frozenset = frozenset()) -> tuple[st
     return "".join(out) + tail, flagged
 
 
+# A run keeps each value under 8,000 characters, and the delivered material adds
+# an approval note to the document: the document stays under this.
+DOC_LIMIT = 7000
+_SOURCES_NOTE = "_(Curriculum sources shortened to fit: the full curriculum answer is in this run's lookup step.)_"
+
+
+def _fit_sources(sources: str, body: str, room: int) -> str:
+    """The Curriculum sources section within its room: whole lines, the ones
+    carrying a marker the document cites first, in their original order. The
+    generated content itself is never cut."""
+    if len(sources) <= room:
+        return sources
+    cited = set(re.findall(r"\[(S\d+)\]", body))
+    lines = sources.splitlines()
+    rank = sorted(range(len(lines)), key=lambda i: (not set(re.findall(r"\[(S\d+)\]", lines[i])) & cited, i))
+    keep, used = set(), len(_SOURCES_NOTE) + 2
+    for i in rank:
+        if used + len(lines[i]) + 1 > room:
+            continue
+        keep.add(i)
+        used += len(lines[i]) + 1
+    return "\n".join([lines[i] for i in sorted(keep)] + ["", _SOURCES_NOTE]).strip()
+
+
 @handler("teaching_document")
 async def teaching_document(args: dict[str, Any], call: Call) -> dict[str, Any]:
     """A teacher-approved draft as a document with its sources and provenance.
@@ -276,10 +300,8 @@ async def teaching_document(args: dict[str, Any], call: Call) -> dict[str, Any]:
     kind = _KINDS[args["kind"]]
     reviewed = (args.get("reviewed_by") or "").strip()
     status = f"reviewed and approved by {reviewed}" if reviewed else "draft for teacher review"
-    lines = [f"# {args['title'].strip()}", "", f"{kind} · Grade {args['grade'].strip()} · {status}", "", body, ""]
-    if sources:
-        lines += ["## Curriculum sources", "", sources, ""]
-    lines += ["## Provenance", "",
+    head = [f"# {args['title'].strip()}", "", f"{kind} · Grade {args['grade'].strip()} · {status}", "", body, ""]
+    tail = ["## Provenance", "",
               f"- Drafted by {args.get('agent') or 'NEXA Teacher Assistant'} under "
               f"{args.get('policy') or 'the NEXA Teaching Intelligence Policy'}; AI-assisted.",
               *([f"- Reviewed and approved by: {reviewed}."] if reviewed else []),
@@ -292,6 +314,9 @@ async def teaching_document(args: dict[str, Any], call: Call) -> dict[str, Any]:
               f"- Content digest: {digest}.",
               "- The teacher decides how this material is used. NEXA does not mark, rank or make decisions about "
               "students."]
+    room = DOC_LIMIT - len("\n".join(head + tail)) - 40
+    sources = _fit_sources(sources, body, room) if sources else ""
+    lines = head + (["## Curriculum sources", "", sources, ""] if sources else []) + tail
     doc = "\n".join(lines) + "\n"
     return {"document": doc, "digest": digest, "kind": args["kind"], "chars": len(doc), "uncited_sections": uncited,
             "text": f"{kind}, {len(doc)} characters, {digest[:19]}"}

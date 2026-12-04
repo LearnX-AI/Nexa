@@ -338,3 +338,16 @@ def test_table_cells_are_wrapped_or_refused_never_cut():
     assert "most molecules intact" in ok["svg"].replace("</tspan><tspan", " ").replace("x=", "") or "intact" in ok["svg"]
     with pytest.raises(media.DiagramError, match="too long"):
         media.render({**base, "rows": [["a", "b", "x " * 50 + "[S1]"]]}, label=media.LABEL, provenance={}, allowed={"S1"})
+
+
+def test_documents_fit_the_run_limit_by_shortening_sources_only():
+    # Live run 4 (4 Dec): long curriculum answers pushed documents past the 8,000-character run limit (StateError).
+    import asyncio
+    from v1.tool_gateway.handlers import DOC_LIMIT, teaching_document
+    body = "## Explanation\nAlleles separate [S2].\n" + "Generated text. " * 150
+    sources = "\n".join([f"* filler line {i} about genetics " + "x" * 120 + f" [S{9 + i}]" for i in range(40)]
+                         + ["* Alleles separate into gametes [S2]"])
+    doc = asyncio.run(teaching_document({"title": "T", "kind": "diagram", "grade": "11", "body": body, "sources": sources,
+                                         "run_id": "wfr_1"}, None))["document"]
+    assert len(doc) <= DOC_LIMIT and "Alleles separate into gametes [S2]" in doc
+    assert body.strip() in doc and "Curriculum sources shortened to fit" in doc
