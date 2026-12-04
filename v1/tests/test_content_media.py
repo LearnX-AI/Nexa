@@ -367,3 +367,30 @@ def test_a_second_generation_of_a_non_uniform_cross_is_not_invented():
     c = compute({"parents": ["RrYy", "RrYy"], "traits": two, "generations": 2})
     assert len(c["crosses"]) == 1 and "no single F1" in c["note"]
     assert ratio_text(c["crosses"][0]["phenotypes"]).startswith("9 round, yellow")
+
+
+def test_uncited_sections_are_matched_to_their_passage_or_flagged():
+    # Live run 8 (5 Dec): 78% of sections cited; the uncited ones were questions and outcomes the AI wrote from
+    # the curriculum without the marker, and teacher advice. NEXA names the source when the wording clearly
+    # comes from it, and flags the rest.
+    from v1.tool_gateway.handlers import UNCITED_FLAG, match_and_flag_sections
+    sources = ("* Each pair of alleles separates during gamete formation, so each gamete carries one allele [S2]\n"
+               "* Pea plants were used by Mendel because they self-pollinate [S4]")
+    outcomes = "11.1.1: Explain Mendel's law of segregation of alleles during gamete formation"
+    body = ("## Explanation\nAlleles separate [S2].\n\n"
+            "## Check for understanding\n1. Why does each gamete carry one allele when the pair of alleles separates "
+            "during gamete formation?\n\n"
+            "## Learning outcomes\n- Explain the law of segregation: alleles separate during gamete formation.\n\n"
+            "## Teacher notes\nGive learners time to discuss in pairs before sharing with the class.\n")
+    out, flagged, matched = match_and_flag_sections(body, frozenset({"11.1.1"}), sources, outcomes)
+    assert matched == ["Check for understanding", "Learning outcomes"] and flagged == ["Teacher notes"]
+    assert "Source matched by NEXA: [S2]" in out and out.count(UNCITED_FLAG) == 1
+    assert "matched by NEXA: 11.1.1" in out or "matched by NEXA: [S2]" in out.split("## Learning outcomes")[1]
+
+
+def test_a_weak_overlap_is_not_matched():
+    from v1.tool_gateway.handlers import match_and_flag_sections
+    sources = "* Alleles separate during gamete formation [S2]"
+    body = "## Teacher notes\nUse local examples such as taro plants and ask learners about plants at home.\n"
+    _, flagged, matched = match_and_flag_sections(body, frozenset(), sources, "")
+    assert matched == [] and flagged == ["Teacher notes"]
