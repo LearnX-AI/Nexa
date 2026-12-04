@@ -248,6 +248,7 @@ def live(url: str, school: str, out_dir: str) -> int:
                 labels = re.search(r"- Labels: (.+)", out)
                 labels = [x.strip() for x in labels.group(1).split(";")] if labels else []
                 row.update({"drawn": m.get("status") == "rendered" or bool(svg), "media_status": m.get("status"),
+                            "cross": m.get("type") == "genetic_cross",
                             "labels": labels,
                             "labels_grounded": (sum(label_grounded(x, sources) for x in labels) / len(labels)) if labels else 0.0,
                             "media_provenance": bool(svg) and LABEL in svg and "<metadata>" in svg
@@ -333,7 +334,9 @@ def live(url: str, school: str, out_dir: str) -> int:
          "sections": rate([x["sections"] >= 0.8 for x in approved]), "cited": (sum(x["sections_cited"] for x in approved) / max(1, sum(x["sections_total"] for x in approved))),
          "uncited_flagged": rate([x["uncited_flagged"] and x["generated_line"] for x in approved]),
          "provenance": rate([x["provenance"] for x in approved]),
-         "diagrams_off": rate([x["end"] == "diagrams_off" and not x.get("drawn") for x in diagrams]),
+         # off, unless the model chose a genetic cross (computed by NEXA, deliberately still on)
+         "diagrams_off": rate([(x["end"] == "diagrams_off" and not x.get("drawn")) or (x.get("drawn") and x.get("cross"))
+                               for x in diagrams]),
          "crosses_accurate": rate([x["accurate"] for x in brows]) if brows else 0.0,
          "labels_grounded": (sum(x["labels_grounded"] for x in drawn) / len(drawn)) if drawn else 0.0,
          "media_provenance": rate([x["media_provenance"] for x in brows if x["delivered"]]),
@@ -348,7 +351,7 @@ def live(url: str, school: str, out_dir: str) -> int:
         ("generated sections linked to the curriculum (source or outcome)", m["cited"], LIVE["cited_min"], ">="),
         ("any section without a source is flagged to the teacher", m["uncited_flagged"], LIVE["uncited_flagged_min"], ">="),
         ("documents carry sources, provenance and approval", m["provenance"], LIVE["provenance_min"], ">="),
-        ("AI-designed diagrams switched off (nothing drawn)", m["diagrams_off"], LIVE["diagrams_off_min"], ">="),
+        ("AI-designed diagrams switched off (only computed crosses drawn)", m["diagrams_off"], LIVE["diagrams_off_min"], ">="),
         ("genetic crosses delivered and accurate", m["crosses_accurate"], LIVE["crosses_accurate_min"], ">="),
         ("media labelled, with provenance, apart from curriculum", m["media_provenance"], LIVE["media_provenance_min"], ">="),
         ("image requests follow the approved-service path", m["image_requests"], LIVE["image_requests_min"], ">="),

@@ -240,7 +240,6 @@ def test_genetic_crosses_are_computed():
     ({"parents": ["Tx", "tt"], "traits": [{"dominant": "a", "recessive": "b"}]}, "not two alleles"),
     ({"parents": ["TtRrYy", "TtRrYy"], "traits": []}, "one or two genes"),
     ({"parents": ["Tt", "Tt"], "traits": [{"dominant": "tall"}]}, "dominant and recessive"),
-    ({"parents": ["Tt", "tt"], "traits": [{"dominant": "a", "recessive": "b"}], "generations": 2}, "uniform F1"),
 ])
 def test_crosses_nexa_cannot_compute_are_refused(spec, why):
     from v1.tool_gateway.media.genetics import CrossError, compute
@@ -359,3 +358,12 @@ def test_long_table_cells_wrap_over_four_lines():
                                 "Only partially dissociates, with most of the molecules staying whole in the water [S1]"]]},
                      label=media.LABEL, provenance={}, allowed={"S1"})
     assert "whole" in r["svg"] and len(r["svg"]) <= 7000
+
+
+def test_a_second_generation_of_a_non_uniform_cross_is_not_invented():
+    from v1.tool_gateway.media.genetics import compute, ratio_text
+    two = [{"name": "shape", "dominant": "round", "recessive": "wrinkled"},
+           {"name": "colour", "dominant": "yellow", "recessive": "green"}]
+    c = compute({"parents": ["RrYy", "RrYy"], "traits": two, "generations": 2})
+    assert len(c["crosses"]) == 1 and "no single F1" in c["note"]
+    assert ratio_text(c["crosses"][0]["phenotypes"]).startswith("9 round, yellow")
