@@ -258,6 +258,35 @@ One benchmark diagram in twelve was delivered (it was accurate). The rest were r
 
 **The trade-off:** an element that is wrong but that the checker only finds "not in passage" now reaches the teacher, marked for checking, instead of being refused. Contradictions and off-topic steps are still blocked. The benchmark measures which errors still get through.
 
+## Diagram accuracy, live run 3 and diagnostic (4 Dec 2026, workflow 1.5.0)
+
+**Live run 3:** 56% of diagrams delivered; 57% of delivered benchmark diagrams accurate. A diagnostic re-ran the 8 doubtful items and printed each diagram and the checker's verdicts.
+
+| Item | Outcome | Finding |
+|---|---|---|
+| Dihybrid cross, DNA base pairs, wave comparison | Delivered, **correct** | Marked WRONG by **benchmark patterns**: "wrinkly" not accepted; a base-pair pattern that matched across table rows; varied wording |
+| **Strong vs weak acids** | Delivered, **wrong** | NaOH listed as a strong acid and NH₃ as a weak acid; both are bases. The checker called it consistent, citing support the passage does not have (it lists HNO₃). The benchmark did not catch it. |
+| Key genetics terms, nucleotide | Refused, **wrongly** | The checker was given passages **cut mid-sentence** ("produces its phenotype only…"), so it called correct elements contradicted |
+| CT scan | Refused | Borderline: "the computer combines views into slices" called contradicted |
+| pH scale | Refused, **correctly** | The indexed curriculum for "Strong and weak acids" does not cover the pH scale |
+
+There was also a renderer bug: table cells were cut at 40 characters mid-word.
+
+**Fixes (workflow 1.6.0):**
+
+- **Whole passages:** the checker is given the whole curriculum line(s) each marker carries, never a cut sentence, and is told the full curriculum text is the authority.
+- **Quoted evidence, verified in code:** for "consistent" and "contradicted" the checker must copy the exact words from the curriculum text; otherwise its verdict is "not in passage". In the final drawing, a "consistent" element whose quote is not actually in the curriculum text is flagged ⚠ for the teacher. That would have flagged the NaOH row.
+- **Table cells:** wrapped to three lines, or refused with "shorten it"; never cut.
+- **Benchmark 0.2.0:**
+  - "wrinkled" or "wrinkly";
+  - base-pair errors judged within one table row;
+  - broader wording for "parallel";
+  - a base listed in the acids comparison (NaOH, NH₃ and the like) counts as wrong;
+  - the pH item is noted as dependent on curriculum coverage.
+- **The live eval** prints the checker's per-element reasons.
+
+**The limit this shows:** an AI checker can be confidently wrong in both directions. Quote verification turns one kind of hallucination into a visible flag, but it cannot guarantee a correct diagram. For school deployment, teacher review stays mandatory, and a teacher-verified library of core diagrams is recommended.
+
 ## How it went live
 
 1. Deploy on the DGX (no new dependencies). Start with `sudo -v`: `deploy.sh` restarts services with `sudo -n`, which is refused once the sudo password has expired.

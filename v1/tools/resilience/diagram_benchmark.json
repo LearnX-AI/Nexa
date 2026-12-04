@@ -1,6 +1,6 @@
 {
   "name": "NEXA diagram accuracy benchmark (NEXA-M4-007)",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "status": "draft: written from standard Grade 11-12 science; to be verified and extended by POMNSOE subject teachers (Biology, Chemistry, Physics) before it is the acceptance set",
   "how_it_is_scored": "Each item is run live as a diagram request and approved. A delivered diagram is accurate when its media record (the title, concept, labels and the computed results, not the teacher notes) matches every 'must' pattern and no 'must_not' pattern (case-insensitive regular expressions). A refusal is not an inaccuracy; it is counted separately.",
   "items": [
@@ -41,7 +41,7 @@
       "details": "A Punnett square for a dihybrid cross of two pea plants heterozygous for seed shape (round dominant) and seed colour (yellow dominant).",
       "must": [
         "9 round, yellow : 3",
-        "1 wrinkled, green"
+        "1 wrinkl(ed|y), green"
       ],
       "must_not": [
         "1 TT : 2 Tt : 1 tt"
@@ -75,8 +75,10 @@
       ],
       "must_not": [
         "uracil",
-        "adenine\\W+(guanine|cytosine)\\b",
-        "guanine\\W+(adenine|thymine)\\b"
+        "adenine[^;\\n|]*\\|[^;\\n|]*(guanine|cytosine)",
+        "guanine[^;\\n|]*\\|[^;\\n|]*(adenine|thymine)",
+        "\\(?\\bA\\b\\)?[^;\\n|]*\\|[^;\\n|]*\\b[GC]\\b \\(",
+        "\\(?\\bG\\b\\)?[^;\\n|]*\\|[^;\\n|]*\\b[AT]\\b \\("
       ]
     },
     {
@@ -107,7 +109,8 @@
       ],
       "must_not": [
         "weak acids?[^\\n|]{0,30}(fully|completely) ioni[sz]",
-        "strong acids?[^\\n|]{0,30}partially ioni[sz]"
+        "strong acids?[^\\n|]{0,30}partially ioni[sz]",
+        "\\b(NaOH|KOH|Ca\\(OH\\)2|NH3|NH\u2083|ammonia|sodium hydroxide)\\b"
       ]
     },
     {
@@ -122,7 +125,8 @@
       "must_not": [
         "\\b7\\b \\((acidic|basic|alkaline)\\)",
         "\\b(1[0-4]|[89]) \\(acidic\\)"
-      ]
+      ],
+      "note": "Only fair if the indexed curriculum for 'Strong and weak acids' covers the pH scale; in the 3-4 Dec live runs it did not, and refusing was correct."
     },
     {
       "id": "chem12-protein",
@@ -161,7 +165,7 @@
       "details": "A table comparing transverse and longitudinal waves: the direction of vibration and an example of each.",
       "must": [
         "perpendicular|right angles?",
-        "parallel|same direction"
+        "parallel|same (direction|line)|along the direction"
       ],
       "must_not": [
         "light waves? (are|is) longitudinal",

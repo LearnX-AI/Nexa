@@ -584,14 +584,27 @@ _SENT = re.compile(r"(?<=[.!?\]])\s+(?=[A-Z0-9\"'(])")
 
 
 def _passages(answer: str) -> dict[str, str]:
-    """marker -> the curriculum sentence(s) that carry it, for the checker and the teacher."""
-    out: dict[str, str] = {}
-    for sent in _SENT.split(answer or ""):
-        for m in re.findall(r"\[(S\d+)\]", sent):
-            txt = re.sub(r"\s*\[S\d+\]", "", sent).strip()
-            if txt and txt not in out.get(m, ""):
-                out[m] = (out.get(m, "") + " " + txt).strip()[:400]
-    return out
+    """marker -> the curriculum line(s) that carry it, whole (a bullet, or a
+    sentence of a paragraph), for the checker and the teacher. Never cut mid-
+    sentence: a cut passage made the checker call correct elements wrong."""
+    out: dict[str, list[str]] = {}
+    for line in (answer or "").splitlines():
+        for part in (_SENT.split(line) if len(line) > 300 else [line]):
+            for m in dict.fromkeys(re.findall(r"\[(S\d+)\]", part)):
+                txt = re.sub(r"\s*\[S\d+\]", "", part).strip(" *-\t")
+                if txt and txt not in out.setdefault(m, []) and len(out[m]) < 4:
+                    out[m].append(txt[:500])
+    return {m: " / ".join(v) for m, v in out.items()}
+
+
+def _norm(t: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", (t or "").lower()).strip()
+
+
+def _quote_found(quote: str, answer: str) -> bool:
+    """The checker's quote really is in the curriculum text (wording normalised)."""
+    q = _norm(re.sub(r"\[S\d+\]", "", quote or ""))
+    return len(q) >= 8 and q in _norm(re.sub(r"\[S\d+\]", "", answer or ""))
 
 
 def _check_items(s: dict[str, Any], sourced: list, answer: str) -> tuple[list[str], str]:
@@ -614,9 +627,11 @@ def _check_items(s: dict[str, Any], sourced: list, answer: str) -> tuple[list[st
     return items, "\n".join(lines)
 
 
-def _flags(check: str, items: list[str]) -> list[str]:
-    """Elements the independent checker could not find in their passage: not
-    blocked (they may be correct), but shown to the teacher to check."""
+def _flags(check: str, items: list[str], answer: str | None = None) -> list[str]:
+    """Elements shown to the teacher to check (not blocked; they may be
+    correct): those the checker could not find in their passage, and, given the
+    curriculum text, those it called consistent with a quote that is not in it
+    (a live checker once 'found' NaOH listed as a strong acid)."""
     i = (check or "").find("{")
     try:
         d, _ = json.JSONDecoder().raw_decode(check[i:]) if i >= 0 else ({}, 0)
@@ -624,7 +639,9 @@ def _flags(check: str, items: list[str]) -> list[str]:
         return []
     out = []
     for e in d.get("elements") or []:
-        if isinstance(e, dict) and str(e.get("verdict", "")).replace(" ", "_") == "not_in_passage":
+        v = str(e.get("verdict", "")).replace(" ", "_") if isinstance(e, dict) else ""
+        unverified = v == "consistent" and answer is not None and not _quote_found(str(e.get("quote") or ""), answer)
+        if v == "not_in_passage" or unverified:
             try:
                 n = int(e.get("n"))
             except (TypeError, ValueError):
@@ -658,7 +675,7 @@ async def content_media(args: dict[str, Any], call: Call) -> dict[str, Any]:
                     "record": "", "asset_block": ""}
         s = d["spec"]
         items, check_text = _check_items(s, d.get("sourced") or [], markers or "")
-        flagged = _flags(args.get("check") or "", items) if args.get("verified") == "yes" else []
+        flagged = _flags(args.get("check") or "", items, markers or "") if args.get("verified") == "yes" else []
         words = " ".join([s["title"], s["caption"], s["alt_text"], json.dumps(s, ensure_ascii=False)])
         chk = media.screen(words, grade=grade or None)
         if chk["status"] != "ok":
@@ -682,8 +699,8 @@ async def content_media(args: dict[str, Any], call: Call) -> dict[str, Any]:
                "none contradicts the curriculum or belongs to another concept"
                + (", and the steps are in order." if s["type"] in ("flow", "cycle") else ".")]
               if args.get("verified") == "yes" else []),
-            *([f"- \u26a0 For you to check: the checker could not find these elements in their cited passage "
-               f"(they may still be correct): {'; '.join(flagged)}."] if flagged else []),
+            *([f"- \u26a0 For you to check: the checker could not confirm these elements with words from the "
+               f"curriculum text (they may still be correct): {'; '.join(flagged)}."] if flagged else []),
             f"- Asset digest: {d['digest']}; spec digest: {d['spec_digest']}.",
             "- The labels were written by the AI from the curriculum sources of this document: check every label "
             "against them before use.", ""])
