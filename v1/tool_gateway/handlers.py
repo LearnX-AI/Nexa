@@ -692,6 +692,18 @@ async def content_media(args: dict[str, Any], call: Call) -> dict[str, Any]:
     markers = args.get("markers")
     allowed = set(re.findall(r"\[(S\d+)\]", markers)) if markers is not None else None
     if kind == "diagram":
+        if not media.AI_DIAGRAMS:
+            from .media.diagrams import ALIASES, spec_from_text
+            try:
+                raw = spec_from_text(args.get("spec") or "")
+                t = str(raw.get("type") or raw.get("kind") or raw.get("diagram") or "").lower().strip()
+                t = ALIASES.get(t.replace(" ", "_").replace("-", "_"), t.replace(" ", "_").replace("-", "_"))
+            except media.DiagramError:
+                t = ""
+            if t not in media.ALWAYS_ON:
+                return {"status": "disabled", "reason": "AI-designed diagrams are switched off",
+                        "text": "AI-designed diagrams are switched off; only computed genetic crosses are drawn",
+                        "record": "", "asset_block": "", "check_text": ""}
         try:
             d = media.render(args.get("spec") or "", label=media.LABEL, provenance={**prov, "service": "nexa-diagram"},
                              allowed=allowed)

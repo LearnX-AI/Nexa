@@ -15,11 +15,22 @@ asks the content_media tool, which:
 Every asset is labelled as generated media, not curriculum content, and
 carries a provenance record (service, version, digests, run).
 """
+import os
+
 from .diagrams import DiagramError, render
 from .safety import screen
+
+# AI-designed diagrams (flow, cycle, concept map, table, chart, number line,
+# graph) are OFF until NEXA's teacher-verified diagram library exists: live
+# evaluation showed an AI checker cannot make them reliable enough for schools
+# (NEXA-M4-007, 4 Dec 2026). Genetic crosses are computed by NEXA and stay on.
+# Turning them back on (NEXA_AI_DIAGRAMS=on in the Tool Gateway's environment)
+# is a decision for the programme owner, not a default.
+AI_DIAGRAMS = os.environ.get("NEXA_AI_DIAGRAMS", "off").strip().lower() == "on"
+ALWAYS_ON = ("genetic_cross",)
 
 SERVICE = "nexa-media-service"
 VERSION = "1.0.0"
 LABEL = "NEXA-generated media: not official curriculum material. Check it before use."
 
-__all__ = ["render", "screen", "DiagramError", "SERVICE", "VERSION", "LABEL"]
+__all__ = ["render", "screen", "DiagramError", "SERVICE", "VERSION", "LABEL", "AI_DIAGRAMS", "ALWAYS_ON"]
