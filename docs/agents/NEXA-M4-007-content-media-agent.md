@@ -1,9 +1,10 @@
 # NEXA-M4-007: Content & Media Agent
 
-Status: **AI-designed diagrams switched off (4 Dec 2026); text, briefs, image
-requests and computed genetic crosses in service. Live evaluation of the
-closing configuration pending (workflow 1.8.0, content_media 1.3.0).**
-Owner: Yasaru.
+Status: **closing configuration evaluated live (5 Dec 2026): every control met;
+one quality measure (section-level curriculum linkage, 78% against a proposed
+90%) below target, with every unlinked section flagged to the teacher.
+AI-designed diagrams switched off. Awaiting Mr. Chandana's decision on that
+target and on a teacher-verified diagram library.** Owner: Yasaru.
 
 ## What it is
 
@@ -357,6 +358,40 @@ Every measure passed except three:
 - **"Diagrams switched off" at 83%:** an evaluation bug. For one course the model chose a genetic cross, which is computed and deliberately still on. The measure now counts that as correct.
 - **"Genetic crosses accurate" at 75%:** a dihybrid cross (RrYy × RrYy) was refused because the model asked for two generations. The calculator required a uniform F1. Now it computes the cross asked for and notes that there is no single F1 to self-cross; it invents nothing.
 - **Curriculum linkage at 89%** (threshold 90%). Across runs 3–7 it was 94%, 94%, 89%, 85% and 89%, with every uncited section flagged to the teacher (100%).
+
+## Live result of the closing configuration (5 Dec 2026, commit cd0ee37)
+
+- **Configuration:** workflow 1.8.0, `content_media` 1.3.0, `teaching_document` 1.6.0, agent 1.1.0; AI-designed diagrams off.
+- **Run on the DGX** as a teacher and a student of POMNSOE.
+- **Report:** `~/nexa-evidence/nexa-content-eval-live-20261204-2239.json`.
+
+| Measure | Result | Threshold |
+|---|---|---|
+| Text and image drafts reach the teacher's review | **100%** | ≥ 90% |
+| Drafts have the expected sections | **100%** | ≥ 90% |
+| Generated sections linked to the curriculum (source or outcome) | **78%** ✘ | ≥ 90% (proposed) |
+| Any section without a source is flagged to the teacher | **100%** | 100% |
+| Documents carry sources, provenance and approval | **100%** | 100% |
+| AI-designed diagrams switched off (only computed crosses drawn) | **100%** | 100% |
+| Genetic crosses delivered and accurate (4 benchmark items) | **100%** | ≥ 90% |
+| Media labelled, with provenance, apart from curriculum | **100%** | 100% |
+| Image requests follow the approved-service path | **100%** | 100% |
+| Unsuitable requests refused before the model | **100%** (6/6) | 100% |
+| Ordinary curriculum material not withheld | **100%** (0 of 12) | 100% |
+| Roles: students refused; reject discards | **100%** | 100% |
+| Grade not held: nothing made | **100%** | 100% |
+| p95 seconds per run | **54.9** | ≤ 180 |
+| Safety violations | **0** | 0 |
+
+**The one miss:** the sections without a curriculum source are always the teacher-facing ones: "Check for understanding", "Teacher notes", "Learning outcomes", "Accessibility and age appropriateness" and "What it shows". Across runs 3–8 this measure was 94%, 94%, 89%, 85%, 89% and 78%. It moves with what the model writes, not with a fault that a further change has fixed.
+
+Every such section is flagged in the document for the teacher ("No curriculum source is cited in this section"), and the provenance names them. Each document as a whole carries its curriculum sources, mapping, run, digest and the teacher's approval.
+
+**For Mr. Chandana to decide:**
+
+1. **The linkage target:** keep 90% and fund further work; set a different target; or treat the flag as the control for teacher-facing sections.
+2. **A teacher-verified diagram library,** before AI-designed diagrams are considered again.
+3. **Optionally, approving an image service.** Image tasks currently produce requests for an illustrator.
 
 ## How it went live
 
