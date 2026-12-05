@@ -59,3 +59,25 @@ def test_check_text():
     assert analytics.check_text("It is 31% [F1].", res)
     assert analytics.check_text("See [F2].", res)
     assert analytics.check_text("These learners should repeat the year [F1].", res)
+
+
+def test_data_steward_tool(tmp_path, monkeypatch, capsys):
+    import glob
+    import os
+
+    from v1.tool_gateway.insights import store
+    from v1.tools import insights_data
+    monkeypatch.setenv("NEXA_INSIGHTS_DB", str(tmp_path / "i.sqlite"))
+    monkeypatch.setenv("NEXA_AGENT_REGISTRY_DB", str(tmp_path / "none.sqlite"))
+    store.reset_cache()
+    d = os.path.join(os.path.dirname(__file__), "..", "tools", "resilience", "insights_data")
+    good = sorted(glob.glob(os.path.join(d, "eval-a-*.json")))
+    assert insights_data.main(["load", *good, "--by", "Test steward"]) == 0
+    assert insights_data.main(["load", os.path.join(d, "bad-learner-names.json"), "--by", "Test steward"]) == 1
+    insights_data.main(["list", "--school", "eval-a"])
+    insights_data.main(["log", "--school", "eval-a", "--limit", "3"])
+    assert insights_data.main(["approved-reports"]) == 0
+    out = capsys.readouterr().out
+    assert "refused  bad-learner-names.json" in out and "eval-a-results-2026-t3" in out and "SYNTHETIC" in out
+    assert "no approved reports" in out
+    store.reset_cache()
