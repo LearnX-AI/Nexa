@@ -1,0 +1,86 @@
+{
+  "tool_version": "nexa.tool/1.0",
+  "id": "school_insights",
+  "name": "School insights",
+  "version": "1.0.0",
+  "owner": "NEXA AI engineering (Yasaru)",
+  "description": "Deterministic school insights (NEXA-M4-008) over approved aggregate datasets of the user's own school: summary, curriculum gaps, trends, support insights and NEXA use (school leaders); also checks a written summary against the findings. No model and no learner records; small groups suppressed under the NEXA-GOV-001 rules; every call logged with its data sources, transformations and an output digest.",
+  "state": "active",
+  "input_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "analysis"
+    ],
+    "properties": {
+      "analysis": {
+        "type": "string",
+        "enum": [
+          "summary",
+          "gaps",
+          "trends",
+          "support",
+          "usage",
+          "check"
+        ]
+      },
+      "of": {
+        "type": "string",
+        "maxLength": 20
+      },
+      "subject": {
+        "type": "string",
+        "maxLength": 60
+      },
+      "grade": {
+        "type": "string",
+        "maxLength": 10
+      },
+      "period": {
+        "type": "string",
+        "maxLength": 10
+      },
+      "text": {
+        "type": "string",
+        "maxLength": 8000
+      },
+      "run_id": {
+        "type": "string",
+        "maxLength": 80
+      }
+    }
+  },
+  "permission": "model.invoke",
+  "scopes": {
+    "aggregate": {
+      "description": "Aggregated, suppressed insights for the user's own school only.",
+      "roles": [
+        "teacher",
+        "school_admin"
+      ]
+    }
+  },
+  "default_scopes": [
+    "aggregate"
+  ],
+  "allowed_agents": {
+    "nexa-school-insights": [
+      "aggregate"
+    ]
+  },
+  "timeout_s": 20,
+  "rate_limit": {
+    "per_user_per_minute": 30,
+    "per_tool_per_minute": 600
+  },
+  "max_output_bytes": 65536,
+  "side_effects": "read",
+  "data": {
+    "returns": "teacher_only",
+    "leaves_nexa": false
+  },
+  "implementation": {
+    "kind": "builtin",
+    "handler": "school_insights"
+  }
+}

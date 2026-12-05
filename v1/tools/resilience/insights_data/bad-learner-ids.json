@@ -1,0 +1,21 @@
+{
+ "dataset": {
+  "id": "eval-bad-ids",
+  "school_id": "eval-a",
+  "kind": "coverage",
+  "period": "2026-T3",
+  "title": "identifier",
+  "source": "SYNTHETIC evaluation data for NEXA-M4-008 (identifier)",
+  "approved_by": "NEXA evaluation (synthetic, not real school data)",
+  "approved_at": "2026-12-05",
+  "synthetic": true
+ },
+ "rows": [
+  {
+   "grade": 11,
+   "subject": "Biology",
+   "outcome": "2026004512",
+   "taught": true
+  }
+ ]
+}

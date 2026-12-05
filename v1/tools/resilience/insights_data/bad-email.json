@@ -1,0 +1,22 @@
+{
+ "dataset": {
+  "id": "eval-bad-email",
+  "school_id": "eval-a",
+  "kind": "outcome_results",
+  "period": "2026-T3",
+  "title": "contact in a field",
+  "source": "SYNTHETIC evaluation data for NEXA-M4-008 (contact in a field)",
+  "approved_by": "NEXA evaluation (synthetic, not real school data)",
+  "approved_at": "2026-12-05",
+  "synthetic": true
+ },
+ "rows": [
+  {
+   "grade": 11,
+   "subject": "teacher.someone@school.pg",
+   "outcome": "11.1.1",
+   "learners": 30,
+   "met": 10
+  }
+ ]
+}

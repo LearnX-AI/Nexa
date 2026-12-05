@@ -892,3 +892,36 @@ async def content_media(args: dict[str, Any], call: Call) -> dict[str, Any]:
             "reason": r.get("reason"), "record": record, "asset_block": asset, "check_text": check_text,
             "flagged": flagged,
             "text": f"image request: {r['status']}"}
+
+
+# ---------------------------------------------------------------- school insights (NEXA-M4-008)
+
+@handler("school_insights")
+async def school_insights(args: dict[str, Any], call: Call) -> dict[str, Any]:
+    """Deterministic insights over approved aggregate datasets of the user's own
+    school (no model, no learner records). analysis: summary, gaps, trends,
+    support, usage (school leaders), or check (a written summary against the
+    computed findings, of: the analysis). Every call, allowed or refused, is
+    logged with its data sources, transformations and an output digest."""
+    from .insights import InsightsError, analytics, store
+    p = call.principal if call else Principal("anonymous")
+    school = p.school_id
+    mode = str(args.get("analysis") or "").strip().lower()
+    what = str(args.get("of") or "").strip().lower() if mode == "check" else mode
+    filters = {k: analytics._arg(args, k) for k in ("subject", "grade", "period") if analytics._arg(args, k)}
+    run_id = args.get("run_id") or None
+    try:
+        res = analytics.query(school, what, args, usage_allowed="school_admin" in p.roles)
+    except InsightsError as exc:
+        store.log(principal=p.subject, roles=p.roles, school_id=school, analysis=mode or "?", filters=filters,
+                  decision="deny", reason=str(exc), datasets=[], transformations=[], output=None, run_id=run_id)
+        return {"status": "refused", "reason": str(exc), "ok": False, "text": f"NEXA did not run this analysis: {exc}.",
+                "explain": "", "findings": [], "findings_ids": "none", "problems": "", "digest": ""}
+    out: dict[str, Any] = dict(res)
+    if mode == "check":
+        problems = analytics.check_text(str(args.get("text") or ""), res)
+        out.update(ok=not problems, problems="; ".join(problems))
+    store.log(principal=p.subject, roles=p.roles, school_id=school, analysis=mode, filters=res["filters"],
+              decision="allow", reason=None, datasets=[{"id": d["id"], "digest": d["digest"]} for d in res["datasets"]],
+              transformations=res["transformations"], output={"digest": res["digest"], "mode": mode}, run_id=run_id)
+    return out

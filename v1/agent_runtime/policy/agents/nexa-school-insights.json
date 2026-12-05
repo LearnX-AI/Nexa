@@ -1,0 +1,21 @@
+{
+  "policy_version": "nexa.agent-policy/1.0",
+  "agent": "nexa-school-insights",
+  "owner": "NEXA AI engineering (Yasaru)",
+  "rationale": "School Insights (NEXA-M4-008): approved aggregate datasets of the user's own school, through school_insights only. No curriculum retrieval, no learner records, no memory, no delegation, no writes. A report for national reporting is the leader-approved run itself.",
+  "read": {
+    "knowledge_classes": []
+  },
+  "write": [],
+  "invoke": {
+    "school_insights": [
+      "aggregate"
+    ]
+  },
+  "delegate": [],
+  "accept_delegation": false,
+  "tenancy": "user_school",
+  "sensitive": {
+    "redact_personal_data": true
+  }
+}

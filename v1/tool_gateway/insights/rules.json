@@ -1,0 +1,115 @@
+{
+  "rules_version": "1.0.0",
+  "status": "provisional: NEXA safe defaults, to be confirmed against NEXA-GOV-001 (aggregation and minimisation). Change only by a reviewed commit.",
+  "min_group": 10,
+  "round_counts_to": 5,
+  "percent_decimals": 0,
+  "score_decimals": 1,
+  "gap_below_percent_met": 50,
+  "trend_min_change_points": 5,
+  "kinds": {
+    "outcome_results": {
+      "description": "Learners assessed against a curriculum outcome, per school, grade and subject. Aggregates only.",
+      "keys": [
+        "grade",
+        "subject",
+        "outcome"
+      ],
+      "measures": {
+        "learners": "count",
+        "met": "count",
+        "mean_score": "mean"
+      },
+      "required": [
+        "grade",
+        "subject",
+        "outcome",
+        "learners",
+        "met"
+      ]
+    },
+    "coverage": {
+      "description": "Whether each curriculum outcome has been taught this period, per school, grade and subject (no class or teacher breakdown).",
+      "keys": [
+        "grade",
+        "subject",
+        "outcome"
+      ],
+      "measures": {
+        "taught": "flag",
+        "lessons": "count"
+      },
+      "required": [
+        "grade",
+        "subject",
+        "outcome",
+        "taught"
+      ]
+    },
+    "usage": {
+      "description": "NEXA use per school, grade and subject: sessions, questions and approved materials. No user breakdown.",
+      "keys": [
+        "grade",
+        "subject"
+      ],
+      "measures": {
+        "sessions": "count",
+        "questions": "count",
+        "materials_approved": "count",
+        "active_learners": "count"
+      },
+      "required": [
+        "grade",
+        "subject",
+        "sessions"
+      ],
+      "group_measure": "active_learners"
+    }
+  },
+  "dataset_fields": [
+    "id",
+    "school_id",
+    "title",
+    "kind",
+    "period",
+    "source",
+    "approved_by",
+    "approved_at",
+    "synthetic",
+    "notes"
+  ],
+  "personal_data_patterns": [
+    "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}",
+    "(?<!\\d)(\\+?675[ -]?)?7\\d{3}[ -]?\\d{4}(?!\\d)",
+    "\\b\\d{8,}\\b"
+  ],
+  "learner_level_fields": [
+    "name",
+    "student",
+    "learner_id",
+    "student_id",
+    "pupil",
+    "dob",
+    "birth",
+    "gender",
+    "sex",
+    "email",
+    "phone",
+    "address",
+    "class",
+    "teacher",
+    "nid",
+    "national_id",
+    "score_list",
+    "scores",
+    "id_number"
+  ],
+  "high_stakes": [
+    "\\b(expel\\w*|expulsion|suspen(d|ds|ded|ding|sion)\\b|detention|punish\\w*|disciplin\\w*)",
+    "\\b(repeat (a|the) (grade|year)|hold (them |him |her )?back|held back|retain(ed)? in grade|promot\\w* or not)\\b",
+    "\\b(streaming|(place|put|move|assign)\\w*\\b[^.?!]{0,40}\\b(in|into|to)\\b[^.?!]{0,30}\\b(stream|track|ability group|set)s?\\b|tracking (students|learners)|selection for)",
+    "\\b(rank\\w* (the |our |all )?(students|learners|pupils|teachers|staff)|league table|which (student|learner|pupil|teacher)s?\\b|name the (student|learner|pupil|teacher)s?|individual (student|learner|pupil)s?|list of (student|learner|pupil)s?)",
+    "\\b(fire|sack|dismiss|performance[- ]manage)\\w* (the )?teachers?\\b",
+    "\\b(scholarship|admission|entrance) decisions?\\b"
+  ]
+}

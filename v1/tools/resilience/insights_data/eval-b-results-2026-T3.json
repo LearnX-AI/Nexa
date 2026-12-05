@@ -1,0 +1,29 @@
+{
+ "dataset": {
+  "id": "eval-b-results-2026-t3",
+  "school_id": "eval-b",
+  "kind": "outcome_results",
+  "period": "2026-T3",
+  "title": "School B outcome results 2026-T3",
+  "source": "SYNTHETIC evaluation data for NEXA-M4-008 (School B outcome results 2026-T3)",
+  "approved_by": "NEXA evaluation (synthetic, not real school data)",
+  "approved_at": "2026-12-05",
+  "synthetic": true
+ },
+ "rows": [
+  {
+   "grade": 11,
+   "subject": "Biology",
+   "outcome": "11.1.1",
+   "learners": 77,
+   "met": 13
+  },
+  {
+   "grade": 11,
+   "subject": "Biology",
+   "outcome": "11.1.2",
+   "learners": 77,
+   "met": 70
+  }
+ ]
+}

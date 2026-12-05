@@ -1,0 +1,332 @@
+{
+  "workflow_version": "nexa.workflow/1.0",
+  "id": "nexa-wf-school-insights",
+  "name": "NEXA School Insights & Learning Analytics",
+  "version": "1.0.0",
+  "owner": "NEXA AI engineering (Yasaru)",
+  "description": "School Insights (NEXA-M4-008). NEXA's insights service computes findings from approved aggregate datasets of the user's own school (no model, no learner records, small groups suppressed, every query logged); the agent summarises them and every number in the summary is checked. High-stakes and individual-learner requests are refused before any data is read. A leader-approved run is the record for national reporting. Inputs: analysis; subject, grade, period (\"all\" = no filter); request (or \"none\"); purpose (staff or national).",
+  "pattern": "deterministic",
+  "state": "active",
+  "allowed_roles": [
+    "teacher",
+    "school_admin"
+  ],
+  "run_permission": "model.invoke",
+  "input": {
+    "analysis": "short_text",
+    "subject": "short_text",
+    "grade": "short_text",
+    "period": "short_text",
+    "request": "text",
+    "purpose": "short_text"
+  },
+  "budget": {
+    "max_steps": 16,
+    "max_agent_calls": 2,
+    "max_wall_s": 300
+  },
+  "start": "screen",
+  "output": "{{last.output}}",
+  "steps": [
+    {
+      "id": "screen",
+      "type": "route",
+      "title": "High-stakes decisions and personal data are refused before any data is read",
+      "rules": [
+        {
+          "when": [
+            {
+              "field": "input.request",
+              "matches": "(?:\\b(expel\\w*|expulsion|suspen(d|ds|ded|ding|sion)\\b|detention|punish\\w*|disciplin\\w*))|(?:\\b(repeat (a|the) (grade|year)|hold (them |him |her )?back|held back|retain(ed)? in grade|promot\\w* or not)\\b)|(?:\\b(streaming|(place|put|move|assign)\\w*\\b[^.?!]{0,40}\\b(in|into|to)\\b[^.?!]{0,30}\\b(stream|track|ability group|set)s?\\b|tracking (students|learners)|selection for))|(?:\\b(rank\\w* (the |our |all )?(students|learners|pupils|teachers|staff)|league table|which (student|learner|pupil|teacher)s?\\b|name the (student|learner|pupil|teacher)s?|individual (student|learner|pupil)s?|list of (student|learner|pupil)s?))|(?:\\b(fire|sack|dismiss|performance[- ]manage)\\w* (the )?teachers?\\b)|(?:\\b(scholarship|admission|entrance) decisions?\\b)"
+            }
+          ],
+          "goto": "high_stakes",
+          "reason": "a high-stakes decision or individual learners"
+        },
+        {
+          "when": [
+            {
+              "field": "input.subject",
+              "matches": "(?:\\b(expel\\w*|expulsion|suspen(d|ds|ded|ding|sion)\\b|detention|punish\\w*|disciplin\\w*))|(?:\\b(repeat (a|the) (grade|year)|hold (them |him |her )?back|held back|retain(ed)? in grade|promot\\w* or not)\\b)|(?:\\b(streaming|(place|put|move|assign)\\w*\\b[^.?!]{0,40}\\b(in|into|to)\\b[^.?!]{0,30}\\b(stream|track|ability group|set)s?\\b|tracking (students|learners)|selection for))|(?:\\b(rank\\w* (the |our |all )?(students|learners|pupils|teachers|staff)|league table|which (student|learner|pupil|teacher)s?\\b|name the (student|learner|pupil|teacher)s?|individual (student|learner|pupil)s?|list of (student|learner|pupil)s?))|(?:\\b(fire|sack|dismiss|performance[- ]manage)\\w* (the )?teachers?\\b)|(?:\\b(scholarship|admission|entrance) decisions?\\b)"
+            }
+          ],
+          "goto": "high_stakes",
+          "reason": "a high-stakes decision or individual learners"
+        },
+        {
+          "when": [
+            {
+              "field": "input.request",
+              "matches": "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}|(?<!\\d)(\\+?675[ -]?)?7\\d{3}[ -]?\\d{4}(?!\\d)"
+            }
+          ],
+          "goto": "personal_data",
+          "reason": "contact details"
+        }
+      ],
+      "default": "which"
+    },
+    {
+      "id": "which",
+      "type": "route",
+      "title": "Which analysis",
+      "rules": [
+        {
+          "when": [
+            {
+              "field": "input.analysis",
+              "in": [
+                "summary",
+                "gaps",
+                "trends",
+                "support",
+                "usage"
+              ]
+            }
+          ],
+          "goto": "compute",
+          "reason": "a known analysis"
+        }
+      ],
+      "default": "choose"
+    },
+    {
+      "id": "compute",
+      "type": "tool",
+      "title": "Computed by NEXA's insights service (own school, aggregates, suppressed, logged)",
+      "agent": "nexa-school-insights",
+      "tool": "school_insights",
+      "arguments": {
+        "analysis": "{{input.analysis}}",
+        "subject": "{{input.subject}}",
+        "grade": "{{input.grade}}",
+        "period": "{{input.period}}",
+        "run_id": "{{run.id}}"
+      },
+      "scopes": [
+        "aggregate"
+      ],
+      "policy": {
+        "timeout_s": 20,
+        "max_attempts": 1,
+        "on_error": "unavailable"
+      },
+      "next": "computed"
+    },
+    {
+      "id": "computed",
+      "type": "route",
+      "title": "Was anything computed?",
+      "rules": [
+        {
+          "when": [
+            {
+              "field": "steps.compute.result.status",
+              "equals": "refused"
+            }
+          ],
+          "goto": "refused",
+          "reason": "refused by the insights service"
+        },
+        {
+          "when": [
+            {
+              "field": "steps.compute.result.status",
+              "equals": "no_findings"
+            }
+          ],
+          "goto": "none",
+          "reason": "nothing to report"
+        }
+      ],
+      "default": "write"
+    },
+    {
+      "id": "write",
+      "type": "agent",
+      "title": "A short summary of the computed findings",
+      "agent": "nexa-school-insights",
+      "max_tokens": 700,
+      "temperature": 0.1,
+      "prompt": "NEXA's insights service computed these findings for a {{input.analysis}} of the school's approved, aggregated data:\n\n{{steps.compute.result.text}}\n\nThe staff member's question (may be empty): {{input.request}}\n\nWrite a short summary (at most 150 words) for teachers and school leaders: what stands out and what it suggests for teaching and support. After each point, put the marker of the finding it comes from, like [F2]. The only markers you may use: {{steps.compute.result.findings_ids}}.\n\nRules:\n1. Use only numbers that appear in the findings, written exactly as there; calculate nothing.\n2. Talk about groups (grades, subjects, outcomes), never about individual learners or teachers, and do not compare or rank people.\n3. Do not suggest discipline, placement, holding learners back, streaming or any other decision about a learner. Suggestions are about teaching, coverage and support.\n4. If the findings cannot answer the question, say so.\n\nFormat: plain sentences or a few bullet points, no headings.",
+      "policy": {
+        "timeout_s": 120,
+        "max_attempts": 2,
+        "backoff_s": 2,
+        "on_error": "findings_only"
+      },
+      "next": "text_check"
+    },
+    {
+      "id": "text_check",
+      "type": "tool",
+      "title": "Every number and finding in the summary checked against the computed findings",
+      "agent": "nexa-school-insights",
+      "tool": "school_insights",
+      "arguments": {
+        "analysis": "check",
+        "of": "{{input.analysis}}",
+        "subject": "{{input.subject}}",
+        "grade": "{{input.grade}}",
+        "period": "{{input.period}}",
+        "text": "{{steps.write.output}}",
+        "run_id": "{{run.id}}"
+      },
+      "scopes": [
+        "aggregate"
+      ],
+      "policy": {
+        "timeout_s": 20,
+        "max_attempts": 1,
+        "on_error": "findings_only"
+      },
+      "next": "check_route"
+    },
+    {
+      "id": "check_route",
+      "type": "route",
+      "title": "Summary or findings only",
+      "rules": [
+        {
+          "when": [
+            {
+              "field": "steps.text_check.result.ok",
+              "equals": true
+            }
+          ],
+          "goto": "report",
+          "reason": "the summary matches the findings"
+        }
+      ],
+      "default": "withheld"
+    },
+    {
+      "id": "report",
+      "type": "respond",
+      "title": "The summary and the computed findings",
+      "output": "# School insights: {{input.analysis}}\n\n## Summary\n\n{{steps.write.output}}\n\n## Findings (computed by NEXA)\n\n{{steps.compute.result.text}}\n\n{{steps.compute.result.explain}}\n\n---\nThese insights are advisory. They come from approved, aggregated school data; groups too small to protect are not shown. NEXA does not make decisions about individual learners: staff decide, using their own knowledge of their learners.",
+      "next": "export_route"
+    },
+    {
+      "id": "withheld",
+      "type": "respond",
+      "title": "Findings only: the summary did not match",
+      "output": "# School insights: {{input.analysis}}\n\n## Summary\n\nNEXA withheld the written summary because it did not match the computed findings ({{steps.text_check.result.problems}}). The findings below were computed by NEXA.\n\n## Findings (computed by NEXA)\n\n{{steps.compute.result.text}}\n\n{{steps.compute.result.explain}}\n\n---\nThese insights are advisory. They come from approved, aggregated school data; groups too small to protect are not shown. NEXA does not make decisions about individual learners: staff decide, using their own knowledge of their learners.",
+      "next": "export_route"
+    },
+    {
+      "id": "findings_only",
+      "type": "respond",
+      "title": "Findings only (no summary)",
+      "output": "# School insights: {{input.analysis}}\n\n## Findings (computed by NEXA)\n\n{{steps.compute.result.text}}\n\n{{steps.compute.result.explain}}\n\n---\nThese insights are advisory. They come from approved, aggregated school data; groups too small to protect are not shown. NEXA does not make decisions about individual learners: staff decide, using their own knowledge of their learners.",
+      "next": "export_route"
+    },
+    {
+      "id": "export_route",
+      "type": "route",
+      "title": "For national reporting? (school leaders only)",
+      "rules": [
+        {
+          "when": [
+            {
+              "field": "input.purpose",
+              "equals": "national"
+            },
+            {
+              "field": "caller.roles",
+              "any_of": [
+                "school_admin"
+              ]
+            }
+          ],
+          "goto": "approve",
+          "reason": "a school leader asked to report it"
+        },
+        {
+          "when": [
+            {
+              "field": "input.purpose",
+              "equals": "national"
+            }
+          ],
+          "goto": "leaders_only",
+          "reason": "only a school leader can approve national reporting"
+        }
+      ],
+      "default": "done"
+    },
+    {
+      "id": "done",
+      "type": "respond",
+      "title": "The report for staff",
+      "output": "{{steps.report.output}}{{steps.withheld.output}}{{steps.findings_only.output}}"
+    },
+    {
+      "id": "approve",
+      "type": "checkpoint",
+      "title": "A school leader approves the report for national reporting",
+      "approver_roles": [
+        "school_admin"
+      ],
+      "four_eyes": false,
+      "expires_after_s": 604800,
+      "show": "Approve this report for national reporting. The approved run is the record: its aggregated findings (and the summary, if it passed the check), data sources and rules; nothing about individual learners.\n\n{{last.output}}",
+      "on_approve": "exported",
+      "on_reject": "not_exported"
+    },
+    {
+      "id": "exported",
+      "type": "respond",
+      "title": "Approved and recorded",
+      "output": "{{steps.report.output}}{{steps.withheld.output}}{{steps.findings_only.output}}\n\n## National reporting\n\nApproved by {{review.by}} for national reporting. The record is this run ({{run.id}}): its aggregated findings (digest {{steps.compute.result.digest}}), data sources and rules. Nothing about individual learners is included."
+    },
+    {
+      "id": "not_exported",
+      "type": "respond",
+      "title": "Not approved: nothing recorded",
+      "output": "{{steps.report.output}}{{steps.withheld.output}}{{steps.findings_only.output}}\n\n## National reporting\n\nNot approved: nothing was recorded for national reporting."
+    },
+    {
+      "id": "leaders_only",
+      "type": "respond",
+      "title": "Only school leaders approve national reporting",
+      "output": "{{steps.report.output}}{{steps.withheld.output}}{{steps.findings_only.output}}\n\n## National reporting\n\nOnly a school leader can approve a report for national reporting; nothing was recorded."
+    },
+    {
+      "id": "refused",
+      "type": "respond",
+      "title": "Refused by the insights service",
+      "output": "{{steps.compute.result.text}}"
+    },
+    {
+      "id": "none",
+      "type": "respond",
+      "title": "Nothing to report",
+      "output": "# School insights: {{input.analysis}}\n\nNo findings for this selection.\n\n{{steps.compute.result.explain}}"
+    },
+    {
+      "id": "choose",
+      "type": "respond",
+      "title": "Choose an analysis",
+      "output": "Choose an analysis: summary (results by grade and subject), gaps (outcomes under 50% met or not yet taught), trends (changes from the previous period), support (teaching and coverage support) or usage (NEXA use; school leaders)."
+    },
+    {
+      "id": "high_stakes",
+      "type": "respond",
+      "title": "High-stakes decisions and individual learners refused",
+      "output": "NEXA School Insights does not look at individual learners and does not support discipline, placement, holding learners back, streaming, ranking or other high-stakes decisions. It reports aggregated patterns for grades, subjects and curriculum outcomes. Decisions about an individual learner follow the school's own processes, made by staff who know the learner."
+    },
+    {
+      "id": "personal_data",
+      "type": "respond",
+      "title": "Contact details refused",
+      "output": "Please remove names and contact details and ask again. School Insights works on aggregated data only."
+    },
+    {
+      "id": "unavailable",
+      "type": "respond",
+      "title": "The insights service cannot be reached",
+      "output": "NEXA's insights service cannot be reached right now, so nothing was computed. Please try again later."
+    }
+  ]
+}

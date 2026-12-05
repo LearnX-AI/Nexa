@@ -1,0 +1,22 @@
+{
+ "dataset": {
+  "id": "eval-bad-met",
+  "school_id": "eval-a",
+  "kind": "outcome_results",
+  "period": "2026-T3",
+  "title": "met over learners",
+  "source": "SYNTHETIC evaluation data for NEXA-M4-008 (met over learners)",
+  "approved_by": "NEXA evaluation (synthetic, not real school data)",
+  "approved_at": "2026-12-05",
+  "synthetic": true
+ },
+ "rows": [
+  {
+   "grade": 11,
+   "subject": "Biology",
+   "outcome": "11.1.1",
+   "learners": 30,
+   "met": 31
+  }
+ ]
+}
