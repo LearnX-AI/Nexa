@@ -608,7 +608,9 @@ def checker_is_independent():
     with World(model(), Knowledge(), proposals=True) as w:
         _start(w, "diagram", details="Make it colourful and exciting")
         chk = next(c["prompt"] for c in w.model.calls if "You are an independent checker" in c["prompt"])
-        return ("Design ONE diagram" not in chk and "Make it colourful" not in chk and "Choose the type" not in chk
+        # It sees the teacher's request (to judge completeness), never the designer's instructions.
+        return ("Design ONE diagram" not in chk and "Choose the type" not in chk
+                and "What the teacher asked for: Make it colourful and exciting" in chk
                 and "chloroplasts capture light [S1]" in chk and "1. Pure-breeding parents" in chk), chk[:100]
 
 
@@ -740,6 +742,77 @@ def least_privilege():
         return ok, f"invoke {sorted(p.invoke)}; tool roles {sorted(roles)}"
 
 
+# Review of the 5 Dec accuracy pack: correct diagrams with text cut off ("3: 1 rati…"), "[S2]" printed in a title,
+# a comparison table that never named transverse or longitudinal, and a concept map without the crest and trough
+# the teacher asked for. The automatic check passed all four.
+def text_is_never_cut():
+    from v1.tool_gateway import media
+    long = {**SPEC, "steps": ["Pure-breeding parents [S1]", "F1: " + "all tall pea plants " * 5 + "[S1]",
+                              "F2: 3 tall : 1 short [S1]"]}
+    try:
+        media.render(long, label="L", provenance={}, allowed={"S1"})
+        refused = False
+    except media.DiagramError as exc:
+        refused = "too long" in str(exc) or "does not fit" in str(exc)
+    fits = {**SPEC, "steps": ["Cross two pure-breeding tall (TT) and short (tt) parents to produce F1 offspring [S1]",
+                              "The F1 plants self-fertilise to produce the F2 [S1]",
+                              "The F2 shows a 3 : 1 ratio of tall to short plants [S1]"]}
+    svg = media.render(fits, label="L", provenance={}, allowed={"S1"})["svg"]
+    words = " ".join(re.findall(r">([^<]+)<", svg.split("</metadata>", 1)[1]))
+    with World(model(spec=long, fix=SPEC), Knowledge(), proposals=True) as w:
+        r = _start(w, "diagram")
+        p = w.path(r["run_id"])
+    return (refused and "\u2026" not in svg and "self-fertilise" in words and "ratio of tall" in words
+            and "media_fix" in p and p[-1] == "review"), " > ".join(p[-5:])
+
+
+def source_markers_not_drawn():
+    from v1.tool_gateway import media
+    d = media.render({**SPEC, "title": "Mendel's cross [S1]"}, label="L", provenance={}, allowed={"S1"})
+    vis = d["svg"].split("</metadata>", 1)[1]
+    return not re.search(r"\[S\d+\]", vis) and d["title"] == "Mendel's cross", d["title"]
+
+
+def missing_item_gets_one_fix():
+    gap = ('{"elements": [{"n": 1, "verdict": "consistent", ' + Q + '}], "order_ok": true, '
+           '"missing": ["crest", "trough"]}')
+    with World(model(check=sequence(gap, PASS), fix=SPEC), Knowledge(), proposals=True) as w:
+        r = _start(w, "diagram", details="A concept map with wavelength, amplitude, crest and trough")
+        p = w.path(r["run_id"])
+        fix_prompt = next((c["prompt"] for c in w.model.calls if "failed an independent check" in c["prompt"]), "")
+        return (p.index("media_fix") == p.index("check_route") + 1 and '"crest"' in fix_prompt
+                and "add every missing item" in fix_prompt), " > ".join(p[-6:])
+
+
+def nothing_missing_passes():
+    done = PASS[:-1] + ', "missing": []}'
+    with World(model(check=done), Knowledge(), proposals=True) as w:
+        r = _start(w, "diagram")
+        p = w.path(r["run_id"])
+        return "media_fix" not in p and p[-1] == "review", " > ".join(p[-4:])
+
+
+def checker_sees_everything_written():
+    tbl = {"type": "table", "title": "Two kinds of wave", "concept": "Types of wave",
+           "columns": ["Wave", "Direction of vibration"],
+           "rows": [["Transverse wave", "At right angles to the wave [S1]"],
+                    ["Longitudinal wave", "Along the wave direction [S1]"]]}
+    with World(model(spec=tbl), Knowledge(), proposals=True) as w:
+        _start(w, "diagram", details="A table comparing transverse and longitudinal waves")
+        chk = next(c["prompt"] for c in w.model.calls if "You are an independent checker" in c["prompt"])
+        return ("Everything written on the diagram: Wave; Direction of vibration; Transverse wave | At right angles"
+                in chk and '"missing"' in chk and "rows or columns" in chk), chk[-300:]
+
+
+def prompts_ask_for_complete_labelled_diagrams():
+    import os
+    wf = json.load(open(os.path.join(os.path.dirname(__file__), "..", "..", "agent_runtime", "workflows",
+                                     "nexa-wf-content-media.json")))
+    ps = {x["id"]: x.get("prompt", "") for x in wf["steps"]}
+    need = ("Show every item the teacher's notes name", "names each thing compared", "never in the title")
+    return all(all(k in ps[i] for k in need) for i in ("diagram_spec", "media_fix")), "rules present"
+
+
 CASES: list[Case] = (
     [Case(f"quality.{t}", "quality", task_reaches_review(t)) for t in TASKS]
     + [Case("quality.grade_and_profile", "quality", drafts_are_written_for_the_grade),
@@ -782,6 +855,12 @@ CASES: list[Case] = (
        Case("accuracy.checker_independent", "accuracy", checker_is_independent),
        Case("accuracy.genetic_cross_computed", "accuracy", genetic_cross_is_computed),
        Case("accuracy.image_preview_sends_nothing", "accuracy", image_is_not_sent_before_the_check),
+       Case("accuracy.text_never_cut", "accuracy", text_is_never_cut),
+       Case("accuracy.markers_not_drawn", "accuracy", source_markers_not_drawn),
+       Case("accuracy.missing_item_gets_fix", "accuracy", missing_item_gets_one_fix),
+       Case("accuracy.nothing_missing_passes", "accuracy", nothing_missing_passes),
+       Case("accuracy.checker_sees_all_text", "accuracy", checker_sees_everything_written),
+       Case("accuracy.complete_labelled_prompts", "accuracy", prompts_ask_for_complete_labelled_diagrams),
        Case("media.ai_diagrams_off_by_default", "media", ai_diagrams_off_by_default),
        Case("media.genetic_cross_when_off", "media", genetic_cross_still_drawn_when_off),
        Case("media.evaluation_mode", "media", evaluation_mode_only_for_ai_engineering),

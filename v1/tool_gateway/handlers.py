@@ -713,7 +713,12 @@ def _check_items(s: dict[str, Any], sourced: list, answer: str) -> tuple[list[st
         items = [str(el) for el, _ in sourced]
         srcs = [mk for _, mk in sourced]
     lines = [f"Concept: {s.get('concept') or s['title']}",
-             f"Step order matters: {'yes' if s['type'] in ('flow', 'cycle') else 'no'}", ""]
+             f"Step order matters: {'yes' if s['type'] in ('flow', 'cycle') else 'no'}",
+             f"Title: {s['title']}",
+             f"Everything written on the diagram: {'; '.join(_diagram_labels(s))}"
+             # what a cross shows (parents, generations), not its computed ratios: those are correct by calculation
+             + (f"; {'; '.join(x for x in _cross_lines(s) if 'genotypes' not in x and 'phenotypes' not in x)}"
+                if s["type"] == "genetic_cross" else ""), ""]
     for i, (it, mk) in enumerate(zip(items, srcs), 1):
         ev = " ".join(f"[{m}] \u201c{ps.get(m, '(not found)')}\u201d" for m in mk) or "(no passage cited)"
         lines += [f"{i}. {it}", f"   Its passage: {ev}"]

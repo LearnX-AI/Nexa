@@ -39,11 +39,20 @@ class DiagramError(Exception):
 
 # ---------------------------------------------------------------- spec
 
+VISIBLE_MARK = re.compile(r"\s*\[\s*S\d+\s*\](?:\s*,\s*\[\s*S\d+\s*\])*")
+
+
 def _label(v: Any, what: str = "label") -> str:
-    s = re.sub(r"\s+", " ", str(v if v is not None else "")).strip()
+    """A label as drawn: source markers removed (they belong in the record, not
+    on the picture) and never cut: a label too long is refused, so the spec is
+    corrected rather than drawn with half a sentence."""
+    s = VISIBLE_MARK.sub("", re.sub(r"\s+", " ", str(v if v is not None else ""))).strip()
     if not s:
         raise DiagramError(f"an empty {what}")
-    return s[:MAX_LABEL]
+    if len(s) > MAX_LABEL:
+        raise DiagramError(f"the {what} '{s[:40]}…' is too long ({len(s)} characters, at most {MAX_LABEL}): "
+                           "use a few words")
+    return s
 
 
 def _num(v: Any, what: str) -> float:
@@ -274,9 +283,9 @@ def _wrap(text: str, width: int = 18, lines: int = 3) -> list[str]:
             cur = f"{cur} {w}".strip()
     if cur:
         out.append(cur)
-    if len(out) > lines:
-        out = out[:lines]
-        out[-1] = out[-1][: max(0, width - 1)] + "…"
+    if len(out) > lines or any(len(x) > width + 2 for x in out):
+        # Never cut text: a label that does not fit is refused, so it is shortened at the source.
+        raise DiagramError(f"the text '{text[:40]}' does not fit in the diagram: shorten it")
     return out
 
 
@@ -295,10 +304,23 @@ def _text(x: float, y: float, s: str, size: int = 14, anchor: str = "middle", we
     return f"<text class='{cls}' font-size='{size}'{pos}{fill}>{spans}</text>"
 
 
+BOX_LINES = 5
+
+
+def _box_h(w: float, labels: list[str], least: float) -> float:
+    """The box height that fits the longest of these labels (all boxes of a
+    diagram share it), up to BOX_LINES lines."""
+    need = max((len(_wrap(x, int(w / 8), 99)) for x in labels), default=1)
+    if need > BOX_LINES:
+        long = max(labels, key=lambda x: len(_wrap(x, int(w / 8), 99)))
+        raise DiagramError(f"the text '{long[:40]}' does not fit in its box: shorten it")
+    return max(least, 22 + 17 * need)
+
+
 def _box(cx: float, cy: float, w: float, h: float, label: str, fill: str = FILL) -> str:
     f = "" if fill == FILL else f" style='fill:{fill}'"
     return (f"<rect class='b' x='{cx - w / 2:.0f}' y='{cy - h / 2:.0f}' width='{w:.0f}' height='{h:.0f}' rx='10'{f}/>"
-            + _text(cx, cy, label, 14, width=int(w / 8)))
+            + _text(cx, cy, label, 14, width=int(w / 8), lines=BOX_LINES))
 
 
 def _arrow(x1: float, y1: float, x2: float, y2: float) -> str:
@@ -310,7 +332,8 @@ def _arrow(x1: float, y1: float, x2: float, y2: float) -> str:
 def _flow(s: dict) -> tuple[str, int]:
     n, per = len(s["steps"]), 4
     rows = math.ceil(n / per)
-    bw, bh, gx, gy = 140, 70, 40, 50
+    bw, gx, gy = (200, 40, 50) if n <= 3 else (150, 30, 50)
+    bh = _box_h(bw, [f"{i + 1}. {x}" for i, x in enumerate(s["steps"])], 70)
     top = 80
     out = []
     pos = []
@@ -334,7 +357,8 @@ def _flow(s: dict) -> tuple[str, int]:
 def _cycle(s: dict) -> tuple[str, int]:
     n = len(s["steps"])
     cx, cy, r = W / 2, 290, 190 if n > 5 else 160
-    bw, bh = 140, 64
+    bw = 140
+    bh = _box_h(bw, [f"{i + 1}. {x}" for i, x in enumerate(s["steps"])], 64)
     pts = [(cx + r * math.cos(-math.pi / 2 + 2 * math.pi * i / n), cy + r * math.sin(-math.pi / 2 + 2 * math.pi * i / n))
            for i in range(n)]
     out = []
@@ -349,6 +373,7 @@ def _cycle(s: dict) -> tuple[str, int]:
     return "".join(out), int(cy + r + bh / 2 + 30)
 
 
+
 def _concept(s: dict) -> tuple[str, int]:
     n = len(s["branches"])
     cx, cy, r = W / 2, 280, 200
@@ -357,9 +382,10 @@ def _concept(s: dict) -> tuple[str, int]:
            for i in range(n)]
     for x, y in pts:
         out.append(f"<line x1='{cx:.1f}' y1='{cy:.1f}' x2='{x:.1f}' y2='{y:.1f}' stroke='{LINE}' stroke-width='2'/>")
-    out.append(_box(cx, cy, 170, 76, s["centre"], fill="#d9e8f5"))
+    out.append(_box(cx, cy, 170, _box_h(170, [s["centre"]], 76), s["centre"], fill="#d9e8f5"))
+    bh = _box_h(150, s["branches"], 62)
     for (x, y), b in zip(pts, s["branches"]):
-        out.append(_box(x, y, 150, 62, b))
+        out.append(_box(x, y, 150, bh, b))
     return "".join(out), int(cy + r * 0.85 + 70)
 
 
@@ -379,7 +405,7 @@ def _number_line(s: dict) -> tuple[str, int]:
     for i, p in enumerate(s["points"]):
         out.append(f"<circle cx='{X(p['value']):.1f}' cy='{y}' r='7' fill='{ACCENT}'/>")
         if p["label"]:
-            out.append(_text(X(p["value"]), y - 30 - (i % 2) * 22, p["label"], 13, color=ACCENT, width=14, lines=1))
+            out.append(_text(X(p["value"]), y - 30 - (i % 2) * 22, p["label"], 13, color=ACCENT, width=18, lines=1))
     return "".join(out), 220
 
 
@@ -432,6 +458,14 @@ def _table(s: dict) -> tuple[str, int]:
         x = left + c * cw
         out.append(f"<line x1='{x:.1f}' y1='{top}' x2='{x:.1f}' y2='{top + (len(rows) + 1) * rh}' stroke='{LINE}' stroke-width='1'/>")
     return "".join(out), top + (len(rows) + 1) * rh + 30
+
+
+def _title(t: str) -> str:
+    """The title on one line: smaller type for a longer title; never cut."""
+    for size, width in ((20, 60), (17, 72), (15, 82)):
+        if len(_wrap(t, width, 99)) == 1:
+            return _text(W / 2, 34, t, size, weight="bold", width=width, lines=1)
+    raise DiagramError(f"the title '{t[:40]}…' is too long for one line: shorten it")
 
 
 def _ticks(lo: float, hi: float, n: int = 8) -> list[float]:
@@ -606,7 +640,7 @@ def render(spec: Any, *, label: str, provenance: dict[str, Any], allowed: set[st
            f".e{{text-anchor:end}}.w{{font-weight:bold}}.b{{fill:{FILL};stroke:{LINE};stroke-width:1.5}}"
            f".a{{stroke:{LINE};stroke-width:2;marker-end:url(#arrow)}}.g{{stroke:#eef2f7}}</style>"
            f"<rect width='{W}' height='{h}' fill='#ffffff'/>"
-           + _text(W / 2, 34, s["title"], 20, weight="bold", width=60, lines=1)
+           + _title(s["title"])
            + body
            + f"<line x1='20' y1='{h - 30}' x2='{W - 20}' y2='{h - 30}' stroke='#d3dae3'/>"
            + _text(W / 2, h - 14, label, 11, color=MUTED, width=110, lines=1)
