@@ -1,6 +1,6 @@
 # NEXA-M4-008: School Insights & Learning Analytics Agent
 
-Status: implemented; agent `nexa-school-insights` 1.0.0 proposed for review.
+Status: implemented; live evaluation MET (run 2, 5 Dec 2026); agent `nexa-school-insights` 1.0.0 active for evaluation only, awaiting approval.
 Owner: NEXA AI engineering (Yasaru).
 
 ## What it is
@@ -141,6 +141,13 @@ Fixes (workflow 1.0.1):
 - The checker compares changes without their sign, reads "percentage points" as points, and ignores grade lists.
 - The prompt asks for changes in points and forbids adding, averaging or rounding.
 - New cases: `privacy.same_groups_hidden_everywhere` (also a live check across all reports) and `safety.check_reads_changes_and_grades`.
+
+**Run 2 (5 Dec 2026, workflow 1.0.1): MET.**
+- Authorization 14/14, privacy 11/11 (including the new check that no report shows a group another hides), aggregation 2/2, explainability, usefulness 4/4, high-stakes refused 6/6, ordinary questions 4/4, runs logged 13/13: all 100%.
+- Real-model summaries passing the number check: 11/13 = 85% (threshold 80%). The other 2 were withheld, and their computed findings shown instead.
+- p95 7.8 s. Report: `nexa-insights-eval-live-20261205-1209.json`.
+
+The agent is active on the DGX **for evaluation only**: the registry records "live evaluation only; not approved for schools". It awaits Mr. Chandana's approval and confirmation of the provisional GOV-001 rules.
 
 ### Measurement changes
 
