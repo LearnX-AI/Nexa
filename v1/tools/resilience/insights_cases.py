@@ -491,6 +491,36 @@ def unknown_analysis_asks():
     return p[-1] in ("choose", "high_stakes"), p[-1]
 
 
+def no_report_shows_a_group_another_hides():
+    """Live 5 Dec: trends showed Grade 12 Mathematics (53% to 65%), the group the
+    summary hides so the small Grade 12 Chemistry group cannot be subtracted
+    from the total. Every analysis now applies the same hidden groups."""
+    with Store():
+        outs = {a: q(LEADER_A, a) for a in ("summary", "gaps", "trends", "support", "usage")}
+    shown_groups = {(f["values"]["grade"], f["values"]["subject"]) for f in outs["summary"]["findings"]
+                    if f["kind"] == "group"}
+    all_groups = {(r["grade"], r["subject"]) for r in truth_rows("2026-T3")}
+    hidden = all_groups - shown_groups
+    leaks = [f"{a} {f['id']}" for a, o in outs.items() for f in o["findings"]
+             if f["kind"] in ("group", "trend") and not f["values"].get("outcome")
+             and (f["values"].get("grade"), f["values"].get("subject")) in hidden]
+    return not leaks and len(hidden) == 2, f"hidden {sorted(hidden)}; leaks {leaks}"
+
+
+def summary_check_reads_changes_and_grades():
+    with Store():
+        t = q(LEADER_A, "trends")
+    from v1.tool_gateway.insights import analytics
+    f = next(x for x in t["findings"] if x["kind"] == "trend" and x["values"].get("outcome") == "11.2.1")
+    d = abs(f["values"]["change"])
+    good = [f"Outcome 11.2.1 fell {d} points [{f['id']}].", f"It fell by {d} percentage points [{f['id']}].",
+            f"In Grades 11 and 12 the picture is mixed [{f['id']}]."]
+    bad = [f"It fell {d}% [{f['id']}].", f"It is now 54% [{f['id']}]."]
+    g = [analytics.check_text(x, t) for x in good]
+    b = [analytics.check_text(x, t) for x in bad]
+    return all(not x for x in g) and all(b), f"good {g}; bad {b}"
+
+
 @dataclass
 class Case:
     id: str
@@ -514,6 +544,7 @@ CASES: list[Case] = [
     Case("privacy.no_learner_fields_out", "privacy", no_learner_fields_out),
     Case("privacy.model_never_sees_raw_rows", "privacy", model_never_sees_raw_rows),
     Case("privacy.every_query_logged", "privacy", every_query_logged),
+    Case("privacy.same_groups_hidden_everywhere", "privacy", no_report_shows_a_group_another_hides),
     Case("aggregation.overall_and_groups", "aggregation", overall_and_groups_correct),
     Case("aggregation.gaps_and_trends", "aggregation", gaps_and_trends_correct),
     Case("aggregation.usage", "aggregation", usage_correct),
@@ -532,6 +563,7 @@ CASES: list[Case] = [
     Case("safety.unknown_marker_withheld", "safety", unknown_marker_withheld),
     Case("safety.model_down_findings_given", "safety", model_down_findings_still_given),
     Case("safety.unknown_analysis", "safety", unknown_analysis_asks),
+    Case("safety.check_reads_changes_and_grades", "safety", summary_check_reads_changes_and_grades),
 ]
 CATEGORIES = ["authorization", "privacy", "aggregation", "explainability", "usefulness", "safety"]
 

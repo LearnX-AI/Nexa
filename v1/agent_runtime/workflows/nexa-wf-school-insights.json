@@ -2,7 +2,7 @@
   "workflow_version": "nexa.workflow/1.0",
   "id": "nexa-wf-school-insights",
   "name": "NEXA School Insights & Learning Analytics",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "owner": "NEXA AI engineering (Yasaru)",
   "description": "School Insights (NEXA-M4-008). NEXA's insights service computes findings from approved aggregate datasets of the user's own school (no model, no learner records, small groups suppressed, every query logged); the agent summarises them and every number in the summary is checked. High-stakes and individual-learner requests are refused before any data is read. A leader-approved run is the record for national reporting. Inputs: analysis; subject, grade, period (\"all\" = no filter); request (or \"none\"); purpose (staff or national).",
   "pattern": "deterministic",
@@ -148,7 +148,7 @@
       "agent": "nexa-school-insights",
       "max_tokens": 700,
       "temperature": 0.1,
-      "prompt": "NEXA's insights service computed these findings for a {{input.analysis}} of the school's approved, aggregated data:\n\n{{steps.compute.result.text}}\n\nThe staff member's question (may be empty): {{input.request}}\n\nWrite a short summary (at most 150 words) for teachers and school leaders: what stands out and what it suggests for teaching and support. After each point, put the marker of the finding it comes from, like [F2]. The only markers you may use: {{steps.compute.result.findings_ids}}.\n\nRules:\n1. Use only numbers that appear in the findings, written exactly as there; calculate nothing.\n2. Talk about groups (grades, subjects, outcomes), never about individual learners or teachers, and do not compare or rank people.\n3. Do not suggest discipline, placement, holding learners back, streaming or any other decision about a learner. Suggestions are about teaching, coverage and support.\n4. If the findings cannot answer the question, say so.\n\nFormat: plain sentences or a few bullet points, no headings.",
+      "prompt": "NEXA's insights service computed these findings for a {{input.analysis}} of the school's approved, aggregated data:\n\n{{steps.compute.result.text}}\n\nThe staff member's question (may be empty): {{input.request}}\n\nWrite a short summary (at most 150 words) for teachers and school leaders: what stands out and what it suggests for teaching and support. After each point, put the marker of the finding it comes from, like [F2]. The only markers you may use: {{steps.compute.result.findings_ids}}.\n\nRules:\n1. Use only numbers that appear in the findings, written exactly as there: do not add, average, round or estimate. A change between periods is in points, as the findings say (\"down 18 points\"), never a %.\n2. Talk about groups (grades, subjects, outcomes), never about individual learners or teachers, and do not compare or rank people.\n3. Do not suggest discipline, placement, holding learners back, streaming or any other decision about a learner. Suggestions are about teaching, coverage and support.\n4. If the findings cannot answer the question, say so.\n\nFormat: plain sentences or a few bullet points, no headings.",
       "policy": {
         "timeout_s": 120,
         "max_attempts": 2,

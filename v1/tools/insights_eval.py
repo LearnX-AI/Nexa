@@ -192,6 +192,12 @@ def live(url: str, out: str) -> int:
     s = runs[("leader", "summary")]
     groups = [f for f in result(s).get("findings", []) if f["kind"] == "group"]
     ok("privacy", "complementary suppression (4 of 6 groups shown)", len(groups) == 4, len(groups))
+    hidden = {(r["grade"], r["subject"]) for r in ic.truth_rows("2026-T3")} - \
+        {(f["values"]["grade"], f["values"]["subject"]) for f in groups}
+    leaks = [f"{k} {f['id']}" for k, r in runs.items() for f in result(r).get("findings", [])
+             if f["kind"] in ("group", "trend") and not f["values"].get("outcome")
+             and (f["values"].get("grade"), f["values"].get("subject")) in hidden]
+    ok("privacy", "no report shows a group another report hides", not leaks, leaks[:3])
 
     print("\n5. Aggregation correctness (independent recomputation from the raw files)")
     now = {r["outcome"]: r for r in ic.truth_rows("2026-T3")}

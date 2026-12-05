@@ -163,6 +163,13 @@ def _hide(cells: dict[tuple, dict], total_shown: bool) -> set:
     return hidden
 
 
+def _hidden_groups(rows: list[dict]) -> set:
+    """The grade-subject groups hidden in a period: small ones and their
+    complementary partner. Every analysis applies the same set, so no report
+    shows a group that another report hides to protect a small one."""
+    return _hide(_groups(rows, ("grade", "subject")), total_shown=True)
+
+
 def _mean(a: dict) -> Optional[float]:
     return _half_up(a["score_w"] / a["score_n"], rules()["score_decimals"]) if a["score_n"] else None
 
@@ -185,7 +192,7 @@ def _summary(run: _Run, dss: list[dict], f: dict) -> None:
                             f"{rules()['min_group']}): choose a wider selection")
     step = rules()["round_counts_to"]
     cells = _groups(rows, ("grade", "subject"))
-    hidden = _hide(cells, total_shown=True)
+    hidden = _hidden_groups(_rows(dss, period, {})[0]) & set(cells) | _hide(cells, total_shown=True)
     run.suppressed += len(hidden)
     run.steps.append(f"grouped by grade and subject: {len(cells)} groups, {len(hidden)} hidden (small or complementary)")
     m = _mean(tot)
@@ -270,9 +277,11 @@ def _trends(run: _Run, res: list[dict], f: dict) -> list[tuple[str, dict]]:
     mn = rules()["trend_min_change_points"]
     run.steps.append(f"compared {cur} with {prev}; a change is reported at {mn} points or more, both periods "
                      f"at least {rules()['min_group']} learners")
+    hide = _hidden_groups(_rows(res, cur, {})[0]) | _hidden_groups(_rows(res, prev, {})[0])
     for keys, kind in ((("grade", "subject"), "group"), (("grade", "subject", "outcome"), "outcome")):
         A, B = _groups(a_rows, keys), _groups(b_rows, keys)
-        both = [k for k in A if k in B and _ok(A[k]["cohort"]) and _ok(B[k]["cohort"])]
+        both = [k for k in A if k in B and _ok(A[k]["cohort"]) and _ok(B[k]["cohort"])
+                and not (kind == "group" and k in hide)]
         run.suppressed += sum(1 for k in A if k in B and k not in both)
         for k in sorted(both, key=str):
             pa, pb = _pct(A[k]["met"], A[k]["learners"]), _pct(B[k]["met"], B[k]["learners"])
@@ -435,8 +444,8 @@ def _result(run: _Run, status: str) -> dict[str, Any]:
 
 
 NUM = re.compile(r"(?<![\w.])[-+]?\d+(?:\.\d+)?(?![\w.]*\d)")
-PCT = re.compile(r"(?<![\w.])([-+]?\d+(?:\.\d+)?)\s*(?:%|per ?cent)")
-PCT_FULL = re.compile(r"(?<![\w.])[-+]?\d+(?:\.\d+)?\s*(?:%|per ?cent)")
+PCT = re.compile(r"(?<![\w.])([-+]?\d+(?:\.\d+)?)\s*(?:%|per ?cent(?!age))")
+PCT_FULL = re.compile(r"(?<![\w.])[-+]?\d+(?:\.\d+)?\s*(?:%|per ?cent(?!age))")
 
 
 def check_text(text: str, result: dict[str, Any]) -> list[str]:
@@ -445,17 +454,18 @@ def check_text(text: str, result: dict[str, Any]) -> list[str]:
     marker that does not exist, a high-stakes decision, or talk of individual
     learners."""
     problems: list[str] = []
-    grade = re.compile(r"\b[Gg]rades?\s+\d{1,2}\b")
+    grade = re.compile(r"\b(?:[Gg]rades?|[Yy]ears?)\s+\d{1,2}(?:\s*(?:,|and|&|/|-|to|or)\s*\d{1,2})*\b")
     src = grade.sub(" ", result.get("text", "") + " " + result.get("explain", ""))
-    pcts = set(PCT.findall(src))
-    allowed = set(NUM.findall(src)) | {str(rules()["min_group"]), str(rules()["gap_below_percent_met"])}
+    unsigned = lambda xs: {x.lstrip("+-") for x in xs}  # noqa: E731  (a change is written with or without its sign)
+    pcts = unsigned(PCT.findall(src))
+    allowed = unsigned(NUM.findall(src)) | {str(rules()["min_group"]), str(rules()["gap_below_percent_met"])}
     body = grade.sub(" ", re.sub(r"\[F\d+\]", " ", text or ""))
     for n in PCT.findall(body):
-        if n.lstrip("+") not in {x.lstrip("+") for x in pcts}:
-            problems.append(f"the percentage {n}% is not in the computed findings")
+        if n.lstrip("+-") not in pcts:
+            problems.append(f"the percentage {n}% is not in the computed findings"
+                            + (" (a change is in points, not %)" if n.lstrip("+-") in allowed else ""))
     for n in NUM.findall(PCT_FULL.sub(" ", body)):
-        bare = n.lstrip("+")
-        if bare not in allowed and n not in allowed:
+        if n.lstrip("+-") not in allowed:
             problems.append(f"the number {n} is not in the computed findings")
     ids = {x["id"] for x in result.get("findings", [])}
     for m in set(re.findall(r"\[(F\d+)\]", text or "")):
