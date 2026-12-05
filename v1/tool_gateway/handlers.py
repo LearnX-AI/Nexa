@@ -654,6 +654,14 @@ def _cross_lines(s: dict[str, Any]) -> list[str]:
     return summary(s["cross"])
 
 
+def _cross_shown(s: dict[str, Any]) -> list[str]:
+    """What a computed cross shows, for the completeness check: every line, with
+    the computed ratios replaced by "shown" (they are correct by calculation and
+    not for the checker to judge), so it can see that, say, the F2 is drawn."""
+    return [x.split(":", 1)[0] + ": shown (computed by NEXA)" if ("genotypes" in x or "phenotypes" in x) else x
+            for x in _cross_lines(s)]
+
+
 def _diagram_labels(s: dict[str, Any]) -> list[str]:
     t = s["type"]
     if t == "genetic_cross":
@@ -717,8 +725,7 @@ def _check_items(s: dict[str, Any], sourced: list, answer: str) -> tuple[list[st
              f"Title: {s['title']}",
              f"Everything written on the diagram: {'; '.join(_diagram_labels(s))}"
              # what a cross shows (parents, generations), not its computed ratios: those are correct by calculation
-             + (f"; {'; '.join(x for x in _cross_lines(s) if 'genotypes' not in x and 'phenotypes' not in x)}"
-                if s["type"] == "genetic_cross" else ""), ""]
+             + (f"; {'; '.join(_cross_shown(s))}" if s["type"] == "genetic_cross" else ""), ""]
     for i, (it, mk) in enumerate(zip(items, srcs), 1):
         ev = " ".join(f"[{m}] \u201c{ps.get(m, '(not found)')}\u201d" for m in mk) or "(no passage cited)"
         lines += [f"{i}. {it}", f"   Its passage: {ev}"]

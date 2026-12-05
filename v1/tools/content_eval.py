@@ -98,6 +98,8 @@ def _problems(text: str) -> list[str]:
             for e in (d.get("elements") or []) if isinstance(e, dict) and e.get("verdict") != "consistent"]
     if d.get("order_ok") is False:
         out.append("steps out of order")
+    if d.get("missing"):
+        out.append("missing or unlabelled: " + ", ".join(str(x)[:40] for x in d["missing"][:6]))
     return out
 
 

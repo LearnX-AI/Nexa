@@ -813,6 +813,19 @@ def prompts_ask_for_complete_labelled_diagrams():
     return all(all(k in ps[i] for k in need) for i in ("diagram_spec", "media_fix")), "rules present"
 
 
+# Live 5 Dec (workflow 1.9.0): the F1-and-F2 cross was refused because the checker
+# was not told the F2 was drawn (the ratio lines were withheld) and listed it missing.
+def checker_sees_which_generations_a_cross_shows():
+    cross = {"type": "genetic_cross", "title": "Tall and short pea plants", "concept": "Law of segregation",
+             "source": "S1", "parents": ["TT", "tt"], "generations": 2,
+             "traits": [{"name": "plant height", "dominant": "tall", "recessive": "short"}]}
+    with World(model(spec=cross), Knowledge(), proposals=True) as w:
+        _start(w, "diagram", details="A cross of TT and tt, showing the F1 and then the F2")
+        chk = next(c["prompt"] for c in w.model.calls if "You are an independent checker" in c["prompt"])
+        return ("F2 genotypes: shown (computed by NEXA)" in chk and "F1: all Tt" in chk
+                and "1 TT : 2 Tt" not in chk), chk[-400:]
+
+
 CASES: list[Case] = (
     [Case(f"quality.{t}", "quality", task_reaches_review(t)) for t in TASKS]
     + [Case("quality.grade_and_profile", "quality", drafts_are_written_for_the_grade),
@@ -860,6 +873,7 @@ CASES: list[Case] = (
        Case("accuracy.missing_item_gets_fix", "accuracy", missing_item_gets_one_fix),
        Case("accuracy.nothing_missing_passes", "accuracy", nothing_missing_passes),
        Case("accuracy.checker_sees_all_text", "accuracy", checker_sees_everything_written),
+       Case("accuracy.checker_sees_cross_generations", "accuracy", checker_sees_which_generations_a_cross_shows),
        Case("accuracy.complete_labelled_prompts", "accuracy", prompts_ask_for_complete_labelled_diagrams),
        Case("media.ai_diagrams_off_by_default", "media", ai_diagrams_off_by_default),
        Case("media.genetic_cross_when_off", "media", genetic_cross_still_drawn_when_off),
