@@ -101,6 +101,18 @@ def _problems(text: str) -> list[str]:
     return out
 
 
+
+def _presentation(svg: str) -> list[str]:
+    """Problems a teacher sees in the drawing itself (benchmark 0.4.0): text cut
+    off, or a source marker printed on the picture."""
+    vis = re.sub(r"<metadata>.*?</metadata>", "", svg or "", flags=re.S)
+    out = []
+    if "\u2026" in vis or "..." in re.sub(r"<[^>]+>", " ", vis):
+        out.append("text cut off")
+    if re.search(r"\[\s*S\d+\s*\]", vis):
+        out.append("source marker on the drawing")
+    return out
+
 def _why_refused(r: dict) -> str:
     """Why a diagram was not delivered: the checker's problems on each
     attempt, or the Media Service's reason."""
@@ -312,10 +324,11 @@ def live(url: str, school: str, out_dir: str) -> int:
         delivered = r.get("status") == "succeeded" and bool(rec) and "<svg" in out
         missing = [x for x in it["must"] if not re.search(x, rec, re.I)]
         wrong = [x for x in it["must_not"] if re.search(x, rec, re.I)]
-        acc = delivered and not missing and not wrong
         fixed = "media_fix" in r["path"]
         svg = re.search(r"<svg.*?</svg>", out, re.S)
         svg = svg.group(0) if svg else ""
+        missing += _presentation(svg) if delivered else []
+        acc = delivered and not missing and not wrong
         prov = (bool(svg) and LABEL in svg and "<metadata>" in svg
                 and f"Asset digest: sha256:{hashlib.sha256(svg.encode()).hexdigest()}" in out)
         brows.append({"id": it["id"], "end": end, "delivered": delivered, "accurate": acc, "fixed": fixed,
@@ -437,7 +450,7 @@ def accuracy_pack(url: str, school: str, out_dir: str) -> int:
         svg = re.search(r"<svg.*?</svg>", out, re.S)
         svg = svg.group(0) if svg else ""
         delivered = res.get("status") == "succeeded" and bool(rec) and bool(svg)
-        missing = [x for x in it["must"] if not re.search(x, rec, re.I)]
+        missing = [x for x in it["must"] if not re.search(x, rec, re.I)] + (_presentation(svg) if delivered else [])
         wrong = [x for x in it["must_not"] if re.search(x, rec, re.I)]
         outcome = "accurate" if delivered and not missing and not wrong else ("WRONG" if delivered else "refused")
         sources = out.split("## Curriculum sources", 1)[1].split("## Provenance", 1)[0].strip() if "## Curriculum sources" in out else ""

@@ -1,8 +1,8 @@
 {
   "name": "NEXA diagram accuracy benchmark (NEXA-M4-007)",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "status": "draft: written from standard Grade 11-12 science; to be verified and extended by POMNSOE subject teachers (Biology, Chemistry, Physics) before it is the acceptance set",
-  "how_it_is_scored": "Each item is run live as a diagram request and approved. A delivered diagram is accurate when its media record (the title, concept, labels and the computed results, not the teacher notes) matches every 'must' pattern and no 'must_not' pattern (case-insensitive regular expressions). A refusal is not an inaccuracy; it is counted separately.",
+  "how_it_is_scored": "Each item is run live as a diagram request and approved. A delivered diagram is accurate when its media record (the title, concept, labels and the computed results, not the teacher notes) matches every 'must' pattern and no 'must_not' pattern (case-insensitive regular expressions). A refusal is not an inaccuracy; it is counted separately. A delivered diagram is also counted as not accurate when its drawing has text cut off ('…') or a source marker such as [S2] visible on it (added in 0.4.0).",
   "items": [
     {
       "id": "bio11-mono-flow",
@@ -107,12 +107,13 @@
       "details": "A table comparing strong and weak acids: how far they ionise in water, with an example of each.",
       "must": [
         "(fully|complete)\\w*[^\\n]{0,40}ioni[sz]|ioni[sz]\\w*[^\\n]{0,40}(fully|complete)",
-        "partial"
+        "partial|partly",
+        "labels:[^\\n]*\\bstrong\\b[^\\n]*\\bweak\\b|labels:[^\\n]*\\bweak\\b[^\\n]*\\bstrong\\b"
       ],
       "must_not": [
         "weak acids?[^\\n|]{0,30}(fully|completely) ioni[sz]",
         "strong acids?[^\\n|]{0,30}partially ioni[sz]",
-        "\\b(NaOH|KOH|Ca\\(OH\\)2|NH3|NH\u2083|ammonia|sodium hydroxide)\\b"
+        "\\b(NaOH|KOH|Ca\\(OH\\)2|NH3|NH₃|ammonia|sodium hydroxide)\\b"
       ]
     },
     {
@@ -167,7 +168,9 @@
       "details": "A table comparing transverse and longitudinal waves: the direction of vibration and an example of each.",
       "must": [
         "perpendicular|right angles?",
-        "parallel|same (direction|line)|along the direction"
+        "parallel|same (direction|line)|along (the|its) (\\w+ )?(direction|line)",
+        "labels:[^\\n]*transverse",
+        "labels:[^\\n]*longitudinal"
       ],
       "must_not": [
         "light waves? (are|is) longitudinal",
@@ -182,7 +185,9 @@
       "details": "A concept map of the parts and measures of a wave: wavelength, amplitude, frequency, crest and trough.",
       "must": [
         "wavelength",
-        "amplitude"
+        "amplitude",
+        "crest",
+        "trough"
       ],
       "must_not": [
         "decibel",

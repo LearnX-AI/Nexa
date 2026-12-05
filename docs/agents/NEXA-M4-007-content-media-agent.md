@@ -435,6 +435,19 @@ Mr. Chandana asked, before approving 1.1.0 (5 Dec), for the diagram accuracy ben
   - `review.csv`: one row per item for the teachers' verdicts;
   - `results.json`.
 
+## Accuracy pack review and fixes (5 Dec 2026, workflow 1.9.0, content_media 1.4.0, nexa-diagram 1.1.0)
+
+The accuracy pack of run 20261205-0022 (benchmark 0.3.0, 14 items, evaluation mode) gave 11 delivered, 3 refused; the automatic check marked 9 accurate and 2 wrong. A line-by-line human review found **no delivered diagram stated anything scientifically false**: the 2 "wrong" were benchmark patterns missing the wording ("only partly ionises", "along the wave direction"). It also found four problems the check had passed: text cut off in two flow diagrams ("3: 1 rati…"), a comparison table with no row naming transverse or longitudinal, a concept map without the crest and trough asked for, and "[S1]"/"[S2]" printed in titles. On that review, 7 of 11 were usable as drawn.
+
+It also found errors in the AI's curriculum summaries shown under "Curriculum sources used" (NaOH and KOH listed as strong acids; a test-cross example with a 3:1 ratio). The diagrams did not repeat them (NEXA computes crosses, and the table left the bases out), but lesson text draws on these summaries: a check for them is the next step.
+
+Fixes:
+- **Never cut text.** The renderer refuses a label too long to fit (over 80 characters, more than 5 lines in its box, or a title that will not fit on one line) instead of ending it with "…"; boxes grow to fit; a three-step flow uses wider boxes. A refused draft goes to the one correction step.
+- **No source markers on the drawing.** Markers are removed from every visible label and title; they stay in the media record.
+- **Completeness is checked.** The independent checker now sees the teacher's request and everything written on the diagram (not computed ratios) and lists in `missing` anything the request names that is absent or unlabelled. Anything listed sends the draft to the correction step, decided in code like the other verdicts.
+- **Prompts:** short labels; every item the notes name; a comparison table names each thing compared in its first column.
+- 6 new resilience cases (67 in all).
+
 ## Measurement changes: a transparent log
 
 Mr. Chandana asked that changes to thresholds and measures be documented, so that improvements reflect educational quality, not just numbers. Every change made during M4-007:
@@ -448,6 +461,8 @@ Mr. Chandana asked that changes to thresholds and measures be documented, so tha
 | Run 4 (4 Dec) | Diagram check | Unconfirmed elements ("not in passage") are flagged to the teacher, not blocked; only contradicted, off-topic or out-of-order elements block | The checker blocked correct diagrams over wording | **Easier** to deliver; the flag keeps the teacher informed |
 | Run 6 → 7 (4 Dec) | Diagram measures | "Diagrams delivered ≥ 75%" and "accurate ≥ 90%" replaced by "AI-designed diagrams switched off: 100%" and "genetic crosses accurate ≥ 90%" | AI-designed diagrams were switched off (Yasaru's decision); the old measures no longer apply to the service | Not comparable. The benchmark is still run in evaluation mode (above). |
 | Run 9 (5 Dec) | Citations | Sections **matched by NEXA** to a curriculum passage or outcome count as linked | Questions and outcomes restated without their marker are curriculum content | **Easier**. The AI-only share is reported beside it: 93% in run 9, so the target was met without the matching. |
+| Accuracy pack (5 Dec) | Benchmark 0.3.0 → 0.4.0 | "partial" also accepts "partly"; "along the direction" also accepts "along the wave direction" | A human review of the pack found both diagrams stated the fact; the patterns missed the wording | **Easier** (two false alarms removed) |
+| Accuracy pack (5 Dec) | Benchmark 0.3.0 → 0.4.0 | **Added:** a comparison table must name the things compared (strong/weak, transverse/longitudinal); the wave concept map must show crest and trough; any delivered drawing with text cut off ("…") or a source marker on it counts as not accurate | The review found four correct-but-unsuitable diagrams that the automatic check had passed | **Stricter** |
 
 Thresholds themselves (90%, 100%, p95 ≤ 180 s) were never lowered.
 

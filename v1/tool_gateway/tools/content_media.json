@@ -2,7 +2,7 @@
   "tool_version": "nexa.tool/1.0",
   "id": "content_media",
   "name": "NEXA Media Service",
-  "version": "1.3.1",
+  "version": "1.4.0",
   "owner": "NEXA AI engineering (Yasaru)",
   "description": "Content and media for teachers (NEXA-M4-007). screen: checks a request or a generated text for school safety and age appropriateness. diagram: draws a labelled SVG from a structured spec, with no model: a genetic cross it computes (the other types are switched off unless NEXA_AI_DIAGRAMS=on); with markers, every element must cite a curriculum passage. image: sends a screened request to an approved image service only, or keeps it as a media request. Every asset is labelled as generated media with its provenance. Stores nothing.",
   "state": "active",

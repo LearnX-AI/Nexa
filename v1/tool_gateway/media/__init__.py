@@ -35,7 +35,7 @@ ALWAYS_ON = ("genetic_cross",)
 EVALUATION_ROLE = "ai_engineer"
 
 SERVICE = "nexa-media-service"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 LABEL = "NEXA-generated media: not official curriculum material. Check it before use."
 
 __all__ = ["render", "screen", "DiagramError", "SERVICE", "VERSION", "LABEL", "AI_DIAGRAMS", "ALWAYS_ON"]
