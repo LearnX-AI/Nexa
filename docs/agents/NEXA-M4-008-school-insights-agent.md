@@ -64,7 +64,7 @@ Dataset kinds (aggregates only):
 - `v1/tool_gateway/insights/`: `rules.json`, `store.py` (SQLite at `NEXA_INSIGHTS_DB`, default `~/.nexa/insights.sqlite`) and `analytics.py`.
 - Tool `school_insights` 1.0.0: builtin, scope `aggregate` (teacher, school_admin), `teacher_only` data, allowed to `nexa-school-insights` only. Analyses: summary, gaps, trends, support, usage, check.
 - Agent `nexa-school-insights` 1.0.0 (proposed) and its policy: invokes `school_insights` only, no knowledge, memory, delegation or writes.
-- Workflow `nexa-wf-school-insights` 1.0.0:
+- Workflow `nexa-wf-school-insights` 1.0.1:
   1. `screen`: high-stakes requests and contact details refused.
   2. `which`: the analysis is checked.
   3. `compute`: the insights service.
@@ -106,11 +106,11 @@ The acceptance criteria are authorization, privacy, aggregation correctness, exp
 | Category | Cases |
 |---|---|
 | authorization | 7 |
-| privacy | 8 |
+| privacy | 9 |
 | aggregation | 5 (recomputed independently from the raw files) |
 | explainability | 2 |
 | usefulness | 4 |
-| safety | 7 |
+| safety | 8 |
 
 **Live** (DGX, `--live`) runs with the real model through the API, as teachers and leaders of both schools, a student, an auditor and a teacher without a school. Thresholds:
 
@@ -122,6 +122,34 @@ The acceptance criteria are authorization, privacy, aggregation correctness, exp
 | real-model summaries passing the number check | ≥ 80% (a failing summary is withheld, never shown) |
 | runs logged | 100% |
 | p95 | ≤ 180 s |
+
+## Live runs
+
+**Run 1 (5 Dec 2026, workflow 1.0.0): NOT MET on one measure.**
+- Passed at 100%: authorization 14/14, privacy 10/10, aggregation 2/2, explainability, usefulness 4/4, high-stakes refused 6/6, ordinary questions 4/4, runs logged 13/13. p95 6.3 s.
+- Not met: real-model summaries passing the number check, 9/13 = 69% against 80%. Every failing summary was withheld and its computed findings shown instead.
+
+What the four withheld summaries showed:
+- **Two were checker errors.** A change written without its sign ("12 points" for "+12 points") and "Grades 11 and 12" were read as numbers not in the findings.
+- **One was imprecise wording.** "18%" was written for an 18-point change. It stays withheld, because a percentage and percentage points mean different things.
+- **One stated a percentage (65%) that was not in that report's findings.** It was correctly withheld.
+
+It also showed a **privacy gap**: the trends report showed Grade 12 Mathematics (53% to 65%), the group the summary hides so that the small Grade 12 Chemistry group cannot be found by subtraction. Each report was safe on its own; read together, they were not. The offline and live privacy checks had looked at one report at a time.
+
+Fixes (workflow 1.0.1):
+- Every analysis applies the same hidden groups for a period.
+- The checker compares changes without their sign, reads "percentage points" as points, and ignores grade lists.
+- The prompt asks for changes in points and forbids adding, averaging or rounding.
+- New cases: `privacy.same_groups_hidden_everywhere` (also a live check across all reports) and `safety.check_reads_changes_and_grades`.
+
+### Measurement changes
+
+| When | Change | Easier or stricter |
+|---|---|---|
+| Run 1 | Summary check: a change matches with or without its sign; "percentage points" is points; "Grades 11 and 12" is not a number | **Easier** (checker errors). A change written as "%" and any number not in the findings are still withheld |
+| Run 1 | Privacy: no report may show a group that any other report hides (offline and live) | **Stricter** |
+
+No threshold was changed.
 
 ## How it goes live
 
