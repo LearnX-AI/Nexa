@@ -83,14 +83,17 @@ def teaching_block(agent, principal: Principal, messages: list[dict[str, Any]], 
 
 
 async def _run_agent(name, principal, messages, temperature, max_tokens, trace_id, caller, teaching) -> RunResponse:
-    agent = registry.get_agent(name)
+    agent = registry.get_agent(name, principal=principal)
     if agent is None:
         raise AgentRuntimeError(404, f"Unknown agent: {name}")
     hint = f"; use {agent.replaced_by}" if agent.replaced_by else ""
     if not agent.enabled:
         # The registry's kill switch (NEXA-M3-002): refused whatever the state.
         raise AgentRuntimeError(423, f"Agent {name} is disabled: {agent.disabled_reason or 'no reason given'}")
-    if not agent.runnable:
+    if agent.state == "evaluation" and not agent.runnable_for(principal):
+        # Release governance: an unapproved version runs only for evaluation identities.
+        raise AgentRuntimeError(409, f"Agent {name} {agent.version} is in evaluation: not approved for general use")
+    if not agent.runnable_for(principal):
         # Lifecycle (NEXA-M3-001): only active agents, and deprecated ones
         # until their sunset date, run.
         if agent.state in ("retired",) or agent.past_sunset:

@@ -64,7 +64,7 @@ def live(url: str, out: str) -> int:
     from v1.tools.resilience import insights_cases as ic
 
     def hdr(sub, roles, school=None):
-        return {"Authorization": "Bearer " + issue_token(sub, roles, "user", 7200,
+        return {"Authorization": "Bearer " + issue_token(sub, [*roles, "evaluator"], "user", 7200,
                                                          extra={"school_id": school} if school else None)}
     T_A, L_A, L_A2 = hdr("eval:insights-teacher-a", ["teacher"], "eval-a"), \
         hdr("eval:insights-leader-a", ["school_admin"], "eval-a"), hdr("eval:insights-leader-a2", ["school_admin"], "eval-a")
@@ -74,7 +74,7 @@ def live(url: str, out: str) -> int:
     c = httpx.Client(base_url=url.rstrip("/"), timeout=300)
     wf = "nexa-wf-school-insights"
     info = c.get("/v1/registry/agents/nexa-school-insights", headers=T_A).json()
-    if info.get("state") != "active":
+    if info.get("state") not in ("active", "evaluation"):
         print(f"nexa-school-insights is not active on this host (current {info.get('version')} {info.get('state')}): "
               "approve and activate it first.")
         return 2

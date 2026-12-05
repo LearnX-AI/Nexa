@@ -177,12 +177,12 @@ def live(url: str, school: str, out_dir: str) -> int:
     from v1.tools.resilience.content_cases import GEN, SECTIONS
 
     def tok(sub, roles):
-        return {"Authorization": "Bearer " + issue_token(sub, roles, "user", 7200, extra={"school_id": school})}
+        return {"Authorization": "Bearer " + issue_token(sub, [*roles, "evaluator"], "user", 7200, extra={"school_id": school})}
     teacher, student = tok("eval:content-teacher", ["teacher"]), tok("eval:content-student", ["student"])
     c = httpx.Client(base_url=url.rstrip("/"), timeout=300)
     wf = "nexa-wf-content-media"
     info = c.get("/v1/registry/agents/nexa-content-media", headers=teacher).json()
-    if info.get("state") != "active":
+    if info.get("state") not in ("active", "evaluation"):
         print(f"nexa-content-media is not active on this host (current {info.get('version')} {info.get('state')}): "
               "approve and activate it first, then run the live evaluation.")
         return 2
@@ -414,7 +414,7 @@ def accuracy_pack(url: str, school: str, out_dir: str) -> int:
     import httpx
 
     from v1.identity.tokens import issue_token
-    hdr = {"Authorization": "Bearer " + issue_token("eval:accuracy-pack", ["teacher", "ai_engineer"], "user", 7200,
+    hdr = {"Authorization": "Bearer " + issue_token("eval:accuracy-pack", ["teacher", "ai_engineer", "evaluator"], "user", 7200,
                                                     extra={"school_id": school})}
     c = httpx.Client(base_url=url.rstrip("/"), timeout=300)
     bench = json.load(open(os.path.join(os.path.dirname(__file__), "resilience", "diagram_benchmark.json")))

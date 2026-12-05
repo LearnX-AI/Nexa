@@ -84,6 +84,7 @@ class LifecycleState(str, enum.Enum):
     draft = "draft"            # being written; not runnable
     review = "review"          # submitted for review; not runnable
     approved = "approved"      # approved, not yet switched on; not runnable
+    evaluation = "evaluation"  # not approved: runnable only by evaluation identities (role evaluator), never general users
     active = "active"          # runnable
     suspended = "suspended"    # switched off for a problem; not runnable; can return to active
     deprecated = "deprecated"  # runnable until its sunset date, with a warning; a successor is named
@@ -91,14 +92,21 @@ class LifecycleState(str, enum.Enum):
 
 
 RUNNABLE = {LifecycleState.active, LifecycleState.deprecated}
+# Release governance (5 Dec 2026, Mr. Chandana): an unapproved version runs only
+# in an authorised evaluation: for identities holding this role, never for
+# general users. Evaluation identities are issued by NEXA's evaluation tools.
+EVALUATOR_ROLE = "evaluator"
 
 # Allowed lifecycle transitions. Anything else is refused.
 TRANSITIONS: dict[LifecycleState, set[LifecycleState]] = {
     LifecycleState.draft: {LifecycleState.review},
-    LifecycleState.review: {LifecycleState.draft, LifecycleState.approved},
-    LifecycleState.approved: {LifecycleState.active, LifecycleState.draft},
+    LifecycleState.review: {LifecycleState.draft, LifecycleState.approved, LifecycleState.evaluation},
+    LifecycleState.evaluation: {LifecycleState.review, LifecycleState.draft, LifecycleState.approved,
+                                LifecycleState.suspended},
+    LifecycleState.approved: {LifecycleState.active, LifecycleState.draft, LifecycleState.evaluation},
     LifecycleState.active: {LifecycleState.suspended, LifecycleState.deprecated},
-    LifecycleState.suspended: {LifecycleState.active, LifecycleState.deprecated, LifecycleState.retired},
+    LifecycleState.suspended: {LifecycleState.active, LifecycleState.deprecated, LifecycleState.retired,
+                               LifecycleState.evaluation},
     LifecycleState.deprecated: {LifecycleState.retired, LifecycleState.active},
     LifecycleState.retired: set(),
 }

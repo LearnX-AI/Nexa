@@ -277,6 +277,7 @@
         "draft",
         "review",
         "approved",
+        "evaluation",
         "active",
         "suspended",
         "deprecated",

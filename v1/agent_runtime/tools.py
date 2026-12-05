@@ -105,16 +105,16 @@ async def invoke_tool(agent_name: str, tool_name: str, principal: Principal, arg
                     run_id=run_id, **why)
         return ToolError(status, detail)
 
-    agent = registry.get_agent(agent_name)
+    agent = registry.get_agent(agent_name, principal=principal)
     if agent is None:
         raise deny(404, f"Unknown agent: {agent_name}", reason="unknown agent")
     if not agent.enabled:
         raise deny(423, f"Agent {agent_name} is disabled", reason="agent disabled")
-    if not agent.runnable:
+    if not agent.runnable_for(principal):
         raise deny(409, f"Agent {agent_name} is not active (state: {agent.state})", reason="agent not runnable")
     if agent.allowed_roles and not set(principal.roles) & set(agent.allowed_roles):
         raise deny(403, "Not permitted", reason="role may not use this agent")
-    m = registry.MANIFESTS.get(agent_name)
+    m = registry.manifest_for(agent_name, principal)
     grant = next((g for g in (m.tools if m else []) if g.name == tool_name), None)
     spec = TOOLS.get(tool_name)
     if grant is None or spec is None:

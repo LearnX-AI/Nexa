@@ -94,6 +94,15 @@ class AgentSpec:
             return not self.past_sunset
         return False
 
+    def runnable_for(self, principal) -> bool:
+        """Runnable for this caller: an active (or deprecated, before sunset)
+        version for anyone; a version in evaluation only for an evaluation
+        identity (role evaluator)."""
+        if self.runnable:
+            return True
+        return (self.enabled and self.state == "evaluation"
+                and mf.EVALUATOR_ROLE in (getattr(principal, "roles", ()) or ()))
+
     @property
     def past_sunset(self) -> bool:
         return bool(self.sunset_on) and date.today() > date.fromisoformat(self.sunset_on)
@@ -361,6 +370,8 @@ class Registry:
             if not approved_by:
                 raise RegistryError(422, "approval needs approved_by (the approver's name)")
             lc["approved_by"], lc["approved_on"] = approved_by, approved_on or today
+        if new == mf.LifecycleState.evaluation and not (reason or "").strip():
+            raise RegistryError(422, "evaluation needs a reason (who authorised the evaluation, and why)")
         if new == mf.LifecycleState.deprecated:
             if not sunset_on:
                 raise RegistryError(422, "deprecation needs sunset_on (the date it stops running)")
@@ -377,7 +388,7 @@ class Registry:
             raise RegistryError(422, str(exc)) from None
         others = {i: self.manifest(i) for i in self.agent_ids()}
         problems = mf.validate_platform(m, others=others)
-        if m.runnable:
+        if m.runnable or new == mf.LifecycleState.evaluation:
             problems += mf.pedagogy_problems(m)      # e.g. its policy version was retired
         if problems:
             # e.g. activating an agent whose tools are not built yet
@@ -497,6 +508,7 @@ class Registry:
 REGISTRY: Optional[Registry] = None
 AGENTS: dict[str, AgentSpec] = {}           # current version of each agent, for the request path
 MANIFESTS: dict[str, mf.AgentManifest] = {}  # its manifest
+EVALUATION: dict[str, tuple] = {}            # (spec, manifest) of a newer version in evaluation
 
 
 def _refresh() -> None:
@@ -504,11 +516,22 @@ def _refresh() -> None:
         return
     AGENTS.clear()
     MANIFESTS.clear()
+    EVALUATION.clear()
     for i in REGISTRY.agent_ids():
         spec = REGISTRY.spec(i)
         if spec is not None:
             AGENTS[i] = spec
             MANIFESTS[i] = REGISTRY.manifest(i, spec.version)
+        # The highest version in evaluation, when newer than the one in service:
+        # what an evaluation identity runs.
+        rows = [r for r in REGISTRY.store.query("SELECT version FROM agent_versions WHERE agent_id = ? "
+                                                "AND state = 'evaluation'", (i,))]
+        if rows:
+            v = max((r["version"] for r in rows), key=lambda x: _semver(x)[:3])
+            if spec is None or not spec.runnable or _semver(v)[:3] > _semver(spec.version)[:3]:
+                ev = REGISTRY.spec(i, v)
+                if ev is not None:
+                    EVALUATION[i] = (ev, REGISTRY.manifest(i, v))
 
 
 def reload(path: Optional[str] = None, directory: Optional[str] = None) -> Registry:
@@ -526,10 +549,20 @@ def reload(path: Optional[str] = None, directory: Optional[str] = None) -> Regis
     return REGISTRY
 
 
-def get_agent(name: str, version: Optional[str] = None) -> Optional[AgentSpec]:
+def get_agent(name: str, version: Optional[str] = None, principal=None) -> Optional[AgentSpec]:
+    """The version a caller runs: the one in service, or, for an evaluation
+    identity, the newer version in evaluation."""
     if version and REGISTRY is not None:
         return REGISTRY.spec(name, version)
+    if principal is not None and mf.EVALUATOR_ROLE in (getattr(principal, "roles", ()) or ()) and name in EVALUATION:
+        return EVALUATION[name][0]
     return AGENTS.get(name)
+
+
+def manifest_for(name: str, principal=None):
+    if principal is not None and mf.EVALUATOR_ROLE in (getattr(principal, "roles", ()) or ()) and name in EVALUATION:
+        return EVALUATION[name][1]
+    return MANIFESTS.get(name)
 
 
 reload()

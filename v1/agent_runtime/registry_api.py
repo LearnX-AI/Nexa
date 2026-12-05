@@ -36,7 +36,7 @@ router = APIRouter(prefix="/v1/registry", tags=["agent-registry"])
 
 # Which permission each lifecycle target needs.
 APPROVE_STATES = {"draft", "review", "approved", "active"}
-ADMIN_STATES = {"suspended", "deprecated", "retired"}
+ADMIN_STATES = {"suspended", "deprecated", "retired", "evaluation"}
 
 
 def _need(principal: Principal, permission: str, action: str) -> None:
