@@ -28,6 +28,11 @@ from .safety import screen
 # is a decision for the programme owner, not a default.
 AI_DIAGRAMS = os.environ.get("NEXA_AI_DIAGRAMS", "off").strip().lower() == "on"
 ALWAYS_ON = ("genetic_cross",)
+# Evaluation mode: the accuracy benchmark and the teacher-validation pack need
+# AI-designed diagrams while they are off for teachers. They stay on only for a
+# caller holding this role (NEXA's AI engineering), and every such diagram is
+# marked as made in evaluation mode.
+EVALUATION_ROLE = "ai_engineer"
 
 SERVICE = "nexa-media-service"
 VERSION = "1.0.0"
