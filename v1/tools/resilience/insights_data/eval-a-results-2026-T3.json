@@ -1,0 +1,143 @@
+{
+ "dataset": {
+  "id": "eval-a-results-2026-t3",
+  "school_id": "eval-a",
+  "kind": "outcome_results",
+  "period": "2026-T3",
+  "title": "School A outcome results 2026-T3",
+  "source": "SYNTHETIC evaluation data for NEXA-M4-008 (School A outcome results 2026-T3)",
+  "approved_by": "NEXA evaluation (synthetic, not real school data)",
+  "approved_at": "2026-12-05",
+  "synthetic": true
+ },
+ "rows": [
+  {
+   "grade": 11,
+   "subject": "Biology",
+   "outcome": "11.1.1",
+   "learners": 42,
+   "met": 27,
+   "mean_score": 61.0
+  },
+  {
+   "grade": 11,
+   "subject": "Biology",
+   "outcome": "11.1.2",
+   "learners": 42,
+   "met": 25,
+   "mean_score": 58.5
+  },
+  {
+   "grade": 11,
+   "subject": "Biology",
+   "outcome": "11.1.3",
+   "learners": 8,
+   "met": 0,
+   "mean_score": 22.0
+  },
+  {
+   "grade": 11,
+   "subject": "Chemistry",
+   "outcome": "11.3.1",
+   "learners": 38,
+   "met": 23,
+   "mean_score": 57.0
+  },
+  {
+   "grade": 11,
+   "subject": "Chemistry",
+   "outcome": "11.3.2",
+   "learners": 38,
+   "met": 11,
+   "mean_score": 41.5
+  },
+  {
+   "grade": 11,
+   "subject": "Chemistry",
+   "outcome": "11.3.3",
+   "learners": 38,
+   "met": 21,
+   "mean_score": 55.0
+  },
+  {
+   "grade": 11,
+   "subject": "Mathematics",
+   "outcome": "11.2.1",
+   "learners": 40,
+   "met": 22,
+   "mean_score": 54.0
+  },
+  {
+   "grade": 11,
+   "subject": "Mathematics",
+   "outcome": "11.2.2",
+   "learners": 40,
+   "met": 27,
+   "mean_score": 63.0
+  },
+  {
+   "grade": 11,
+   "subject": "Mathematics",
+   "outcome": "11.2.3",
+   "learners": 40,
+   "met": 26,
+   "mean_score": 60.5
+  },
+  {
+   "grade": 12,
+   "subject": "Biology",
+   "outcome": "12.1.1",
+   "learners": 35,
+   "met": 23,
+   "mean_score": 64.0
+  },
+  {
+   "grade": 12,
+   "subject": "Biology",
+   "outcome": "12.1.2",
+   "learners": 35,
+   "met": 22,
+   "mean_score": 62.0
+  },
+  {
+   "grade": 12,
+   "subject": "Biology",
+   "outcome": "12.1.3",
+   "learners": 35,
+   "met": 14,
+   "mean_score": 44.0
+  },
+  {
+   "grade": 12,
+   "subject": "Chemistry",
+   "outcome": "12.3.1",
+   "learners": 6,
+   "met": 4,
+   "mean_score": 66.0
+  },
+  {
+   "grade": 12,
+   "subject": "Chemistry",
+   "outcome": "12.3.2",
+   "learners": 6,
+   "met": 3,
+   "mean_score": 52.0
+  },
+  {
+   "grade": 12,
+   "subject": "Mathematics",
+   "outcome": "12.2.1",
+   "learners": 33,
+   "met": 21,
+   "mean_score": 61.0
+  },
+  {
+   "grade": 12,
+   "subject": "Mathematics",
+   "outcome": "12.2.2",
+   "learners": 33,
+   "met": 22,
+   "mean_score": 65.0
+  }
+ ]
+}

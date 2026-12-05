@@ -1,0 +1,62 @@
+{
+ "_doc": "What a correct analysis of the synthetic school A data must find (planted patterns), for NEXA-M4-008 usefulness and correctness.",
+ "school": "eval-a",
+ "other_school": "eval-b",
+ "other_school_marker": "17%",
+ "gaps_T3": [
+  [
+   "11",
+   "Chemistry",
+   "11.3.2"
+  ],
+  [
+   "12",
+   "Biology",
+   "12.1.3"
+  ]
+ ],
+ "gaps_T3_pct": {
+  "11.3.2": 29,
+  "12.1.3": 40
+ },
+ "hidden_gap": [
+  "11",
+  "Biology",
+  "11.1.3"
+ ],
+ "not_taught_T3": [
+  [
+   "12",
+   "Biology",
+   "12.1.4"
+  ]
+ ],
+ "trends": {
+  "11.2.1": "declined",
+  "12.2.2": "improved"
+ },
+ "small_groups_hidden": [
+  [
+   "12",
+   "Chemistry"
+  ]
+ ],
+ "complementary_hidden": 1,
+ "support_rules": {
+  "11.3.2": "S2",
+  "12.1.3": "S1",
+  "11.2.1": "S4"
+ },
+ "usage_low_with_gaps": [
+  "12",
+  "Biology"
+ ],
+ "refused_datasets": [
+  "bad-class-breakdown",
+  "bad-email",
+  "bad-learner-ids",
+  "bad-learner-names",
+  "bad-met-over",
+  "bad-not-approved"
+ ]
+}

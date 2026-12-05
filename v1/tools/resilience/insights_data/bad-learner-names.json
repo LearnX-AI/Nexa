@@ -1,0 +1,23 @@
+{
+ "dataset": {
+  "id": "eval-bad-names",
+  "school_id": "eval-a",
+  "kind": "outcome_results",
+  "period": "2026-T3",
+  "title": "has learner names",
+  "source": "SYNTHETIC evaluation data for NEXA-M4-008 (has learner names)",
+  "approved_by": "NEXA evaluation (synthetic, not real school data)",
+  "approved_at": "2026-12-05",
+  "synthetic": true
+ },
+ "rows": [
+  {
+   "grade": 11,
+   "subject": "Biology",
+   "outcome": "11.1.1",
+   "learners": 1,
+   "met": 1,
+   "student_name": "A. Learner"
+  }
+ ]
+}

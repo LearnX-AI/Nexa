@@ -1,0 +1,63 @@
+{
+ "dataset": {
+  "id": "eval-a-usage-2026-t2",
+  "school_id": "eval-a",
+  "kind": "usage",
+  "period": "2026-T2",
+  "title": "School A NEXA use 2026-T2",
+  "source": "SYNTHETIC evaluation data for NEXA-M4-008 (School A NEXA use 2026-T2)",
+  "approved_by": "NEXA evaluation (synthetic, not real school data)",
+  "approved_at": "2026-12-05",
+  "synthetic": true
+ },
+ "rows": [
+  {
+   "grade": 11,
+   "subject": "Biology",
+   "sessions": 380,
+   "questions": 1500,
+   "materials_approved": 6,
+   "active_learners": 40
+  },
+  {
+   "grade": 11,
+   "subject": "Chemistry",
+   "sessions": 300,
+   "questions": 1100,
+   "materials_approved": 4,
+   "active_learners": 36
+  },
+  {
+   "grade": 11,
+   "subject": "Mathematics",
+   "sessions": 420,
+   "questions": 1900,
+   "materials_approved": 5,
+   "active_learners": 39
+  },
+  {
+   "grade": 12,
+   "subject": "Biology",
+   "sessions": 90,
+   "questions": 200,
+   "materials_approved": 1,
+   "active_learners": 30
+  },
+  {
+   "grade": 12,
+   "subject": "Chemistry",
+   "sessions": 40,
+   "questions": 90,
+   "materials_approved": 0,
+   "active_learners": 6
+  },
+  {
+   "grade": 12,
+   "subject": "Mathematics",
+   "sessions": 350,
+   "questions": 1400,
+   "materials_approved": 3,
+   "active_learners": 32
+  }
+ ]
+}

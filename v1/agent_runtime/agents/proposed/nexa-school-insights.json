@@ -1,0 +1,127 @@
+{
+  "manifest_version": "nexa.agent/1.0",
+  "identity": {
+    "id": "nexa-school-insights",
+    "name": "NEXA School Insights & Learning Analytics",
+    "version": "1.0.0",
+    "owner": "NEXA AI engineering (Yasaru)",
+    "description": "School Insights & Learning Analytics for authorised staff: summarises approved, aggregated school learning data, finds curriculum and competency gaps, trends in results and NEXA use, and support insights for teachers and the school. NEXA's insights service computes every number (no model, no learner records, small groups suppressed); the agent only writes a short summary of the computed findings, which is checked against them."
+  },
+  "purpose": {
+    "summary": "Explainable, privacy-preserving insights from approved aggregate school data, for staff decisions about teaching and support.",
+    "audience": [
+      "teacher",
+      "school_admin"
+    ],
+    "in_scope": [
+      "school-level summaries of approved aggregate assessment results",
+      "curriculum and competency gaps by grade, subject and outcome",
+      "trends between periods",
+      "teacher and school support insights",
+      "NEXA use trends for school leaders",
+      "reports approved by a school leader for national reporting (aggregates only)"
+    ],
+    "out_of_scope": [
+      "individual learners or learner records",
+      "comparing or ranking students, teachers or schools",
+      "discipline, placement, retention, selection or any other high-stakes decision about a learner",
+      "other schools' data",
+      "numbers not computed by NEXA's insights service"
+    ]
+  },
+  "capabilities": [
+    "summarisation"
+  ],
+  "interface": {
+    "input": "nexa.run.request/1",
+    "output": "nexa.run.response/1",
+    "accepts_course_context": false,
+    "max_input_messages": 20,
+    "output_includes_citations": true
+  },
+  "permissions": {
+    "run_permission": "model.invoke",
+    "allowed_roles": [
+      "teacher",
+      "school_admin"
+    ],
+    "knowledge": {
+      "access_classes": [],
+      "scopes": []
+    }
+  },
+  "tools": [
+    {
+      "name": "school_insights",
+      "purpose": "Compute aggregated, suppressed insights for the user's own school, and check the written summary against the findings.",
+      "permission": "model.invoke",
+      "max_calls_per_run": 2
+    }
+  ],
+  "model": {
+    "model": "nexa-chat-default",
+    "fallbacks": [
+      "nexa-chat-precise"
+    ],
+    "temperature": 0.1,
+    "max_output_tokens": 700,
+    "min_context_tokens": 4096
+  },
+  "memory": {
+    "conversation": "request",
+    "long_term": "none",
+    "long_term_scopes": [],
+    "retention_days": 0
+  },
+  "safety": {
+    "policy": "nexa.safety.teacher/1",
+    "serves_minors": false,
+    "require_citations_for_curriculum": false,
+    "general_answers": "off",
+    "refuse": [
+      "individual learners, learner records or anything that could identify a learner",
+      "discipline, placement, retention, selection or other high-stakes decisions about learners",
+      "ranking or comparing students, teachers or schools",
+      "other schools' data",
+      "numbers not computed by NEXA's insights service"
+    ],
+    "pii_in_prompts": "forbidden",
+    "escalation": "Insights are advisory: staff decide, using their own knowledge of their learners. Decisions about an individual learner follow the school's own processes."
+  },
+  "runtime": {
+    "timeout_s": 120,
+    "retry": {
+      "max_attempts": 2,
+      "backoff_s": 3.0,
+      "retry_on": [
+        "gateway_unavailable",
+        "timeout"
+      ]
+    },
+    "max_concurrent_runs": 0
+  },
+  "health": {
+    "requires": [
+      "model_gateway",
+      "tool_registry"
+    ]
+  },
+  "lifecycle": {
+    "state": "review",
+    "changelog": [
+      {
+        "version": "1.0.0",
+        "date": "2026-12-05",
+        "change": "NEXA-M4-008: first version of the School Insights & Learning Analytics agent."
+      }
+    ]
+  },
+  "prompt": {
+    "system": "You are NEXA School Insights, writing for teachers and school leaders in Papua New Guinea. NEXA's insights service computes every finding from approved, aggregated school data. You summarise those findings in plain language. You never calculate, never add a number that is not in the findings, never discuss individual learners, and never recommend discipline, placement, retention, ranking or any other high-stakes decision: insights are advisory and staff decide."
+  },
+  "pedagogy": {
+    "policy": "nexa-teaching-policy",
+    "version": "1.0.0",
+    "profile": "concise"
+  }
+}

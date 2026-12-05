@@ -1,0 +1,127 @@
+{
+ "dataset": {
+  "id": "eval-a-results-2026-t2",
+  "school_id": "eval-a",
+  "kind": "outcome_results",
+  "period": "2026-T2",
+  "title": "School A outcome results 2026-T2",
+  "source": "SYNTHETIC evaluation data for NEXA-M4-008 (School A outcome results 2026-T2)",
+  "approved_by": "NEXA evaluation (synthetic, not real school data)",
+  "approved_at": "2026-12-05",
+  "synthetic": true
+ },
+ "rows": [
+  {
+   "grade": 11,
+   "subject": "Biology",
+   "outcome": "11.1.1",
+   "learners": 42,
+   "met": 26
+  },
+  {
+   "grade": 11,
+   "subject": "Biology",
+   "outcome": "11.1.2",
+   "learners": 42,
+   "met": 24
+  },
+  {
+   "grade": 11,
+   "subject": "Biology",
+   "outcome": "11.1.3",
+   "learners": 8,
+   "met": 3
+  },
+  {
+   "grade": 11,
+   "subject": "Chemistry",
+   "outcome": "11.3.1",
+   "learners": 38,
+   "met": 22
+  },
+  {
+   "grade": 11,
+   "subject": "Chemistry",
+   "outcome": "11.3.2",
+   "learners": 38,
+   "met": 13
+  },
+  {
+   "grade": 11,
+   "subject": "Chemistry",
+   "outcome": "11.3.3",
+   "learners": 38,
+   "met": 20
+  },
+  {
+   "grade": 11,
+   "subject": "Mathematics",
+   "outcome": "11.2.1",
+   "learners": 40,
+   "met": 29
+  },
+  {
+   "grade": 11,
+   "subject": "Mathematics",
+   "outcome": "11.2.2",
+   "learners": 40,
+   "met": 26
+  },
+  {
+   "grade": 11,
+   "subject": "Mathematics",
+   "outcome": "11.2.3",
+   "learners": 40,
+   "met": 25
+  },
+  {
+   "grade": 12,
+   "subject": "Biology",
+   "outcome": "12.1.1",
+   "learners": 35,
+   "met": 22
+  },
+  {
+   "grade": 12,
+   "subject": "Biology",
+   "outcome": "12.1.2",
+   "learners": 35,
+   "met": 21
+  },
+  {
+   "grade": 12,
+   "subject": "Biology",
+   "outcome": "12.1.3",
+   "learners": 35,
+   "met": 15
+  },
+  {
+   "grade": 12,
+   "subject": "Chemistry",
+   "outcome": "12.3.1",
+   "learners": 6,
+   "met": 4
+  },
+  {
+   "grade": 12,
+   "subject": "Chemistry",
+   "outcome": "12.3.2",
+   "learners": 6,
+   "met": 3
+  },
+  {
+   "grade": 12,
+   "subject": "Mathematics",
+   "outcome": "12.2.1",
+   "learners": 33,
+   "met": 20
+  },
+  {
+   "grade": 12,
+   "subject": "Mathematics",
+   "outcome": "12.2.2",
+   "learners": 33,
+   "met": 15
+  }
+ ]
+}
