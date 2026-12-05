@@ -448,6 +448,8 @@ Fixes:
 - **Prompts:** short labels; every item the notes name; a comparison table names each thing compared in its first column.
 - 6 new resilience cases (67 in all).
 
+Live run of 1.9.0 (5 Dec, pack 20261205-0539, benchmark 0.4.0): 8 of 14 delivered, all 8 accurate by the automatic check, 6 refused. Regression: linkage 96% (all by the AI's own citations); every control 100%; p95 45 s; but genetic crosses 3 of 4. The F1-and-F2 cross was refused because the completeness check was given the cross without its result lines (withheld so the checker would not re-judge computed ratios), so it listed the F2 as missing. Fixed: the checker is told each generation is shown ("F2 genotypes: shown (computed by NEXA)") without the ratios, and refusal reports now list missing items.
+
 ## Measurement changes: a transparent log
 
 Mr. Chandana asked that changes to thresholds and measures be documented, so that improvements reflect educational quality, not just numbers. Every change made during M4-007:
