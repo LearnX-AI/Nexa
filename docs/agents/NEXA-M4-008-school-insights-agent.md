@@ -101,7 +101,7 @@ The acceptance criteria are authorization, privacy, aggregation correctness, exp
 
 `truth.json` records what a correct analysis must find.
 
-**Offline** (CI, `python -m v1.tools.insights_eval`) runs 33 cases, all passing:
+**Offline** (CI, `python -m v1.tools.insights_eval`) runs 35 cases, all passing:
 
 | Category | Cases |
 |---|---|
