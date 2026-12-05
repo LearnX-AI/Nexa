@@ -1,7 +1,9 @@
 """Move an agent version through its lifecycle in the registry (NEXA-M3-002).
 
 An approval is a governance decision: run this only when the named approver
-has approved the version. Every step is recorded in the registry's audit
+has approved the version. --to evaluation lets an unapproved version run for
+NEXA's evaluation tools only (never general users); --to suspended takes a
+version out of use. Both need --reason. Every step is recorded in the registry's audit
 trail with the approver's name and the identity that ran it.
 
     (set -a; . <(sudo cat /etc/nexa/identity.env); set +a; \
@@ -17,7 +19,8 @@ import httpx
 
 from v1.identity.tokens import issue_token
 
-PATH = {"review": ["review"], "approved": ["review", "approved"], "active": ["review", "approved", "active"]}
+PATH = {"review": ["review"], "approved": ["review", "approved"], "active": ["review", "approved", "active"],
+        "evaluation": ["evaluation"], "suspended": ["suspended"]}
 
 
 def main(argv=None) -> int:
@@ -30,8 +33,10 @@ def main(argv=None) -> int:
     ap.add_argument("--reason", default="")
     ap.add_argument("--url", default="http://127.0.0.1:8102", help="Agent Runtime")
     a = ap.parse_args(argv)
-    if a.to != "review" and not a.approved_by:
+    if a.to in ("approved", "active") and not a.approved_by:
         ap.error("--approved-by is required to approve or activate")
+    if a.to in ("evaluation", "suspended") and not a.reason:
+        ap.error("--reason is required to suspend or to put a version in evaluation")
     h = {"Authorization": "Bearer " + issue_token(a.actor, ["admin"], "user", 600)}
     c = httpx.Client(base_url=a.url.rstrip("/"), timeout=30)
     cur = c.get(f"/v1/registry/agents/{a.agent}/versions/{a.version}", headers=h)
@@ -41,6 +46,8 @@ def main(argv=None) -> int:
     state = cur.json()["manifest"]["lifecycle"]["state"]
     steps = PATH[a.to]
     steps = steps[steps.index(state) + 1:] if state in steps else steps
+    if a.to == "evaluation" and state == "active":
+        steps = ["suspended", "evaluation"]   # out of service first, recorded as such
     for s in steps:
         r = c.put(f"/v1/registry/agents/{a.agent}/versions/{a.version}/state", headers=h,
                   json={"state": s, "approved_by": a.approved_by, "reason": a.reason})

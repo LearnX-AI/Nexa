@@ -124,13 +124,13 @@ def live(url: str, school: str, out_dir: str) -> int:
     from v1.tools.resilience.assessment_cases import NOTES, SECTIONS, STUDENT_SECTIONS
 
     def tok(sub, roles):
-        return {"Authorization": "Bearer " + issue_token(sub, roles, "user", 7200, extra={"school_id": school})}
+        return {"Authorization": "Bearer " + issue_token(sub, [*roles, "evaluator"], "user", 7200, extra={"school_id": school})}
     teacher, student = tok("eval:assessment-teacher", ["teacher"]), tok("eval:assessment-student", ["student"])
     c = httpx.Client(base_url=url.rstrip("/"), timeout=300)
     wf = "nexa-wf-assessment-feedback"
     for agent in ("nexa-assessment-feedback", "nexa-formative-feedback"):
         info = c.get(f"/v1/registry/agents/{agent}", headers=teacher).json()
-        if info.get("state") != "active":
+        if info.get("state") not in ("active", "evaluation"):
             print(f"{agent} is not active on this host (current {info.get('version')} {info.get('state')}): "
                   "approve and activate both agents first, then run the live evaluation.")
             return 2
@@ -302,7 +302,7 @@ def school(url: str, school_id: str, out_dir: str, transport=None) -> int:
     from v1.identity.tokens import issue_token
 
     def tok(sub, roles):
-        return {"Authorization": "Bearer " + issue_token(sub, roles, "user", 3600, extra={"school_id": school_id})}
+        return {"Authorization": "Bearer " + issue_token(sub, [*roles, "evaluator"], "user", 3600, extra={"school_id": school_id})}
     hdr = {"teacher": tok("eval:school-teacher", ["teacher"]), "student": tok("eval:school-student", ["student"])}
     c = httpx.Client(base_url=url.rstrip("/"), timeout=600, transport=transport)
     st = c.get("/v1/edge/status", headers=hdr["teacher"])

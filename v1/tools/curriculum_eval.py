@@ -93,13 +93,13 @@ def live(url: str, school: str, out_dir: str) -> int:
     from v1.tools.curriculum_demo import CASES as DEMO
 
     def tok(sub, roles):
-        return {"Authorization": "Bearer " + issue_token(sub, roles, "user", 7200, extra={"school_id": school})}
+        return {"Authorization": "Bearer " + issue_token(sub, [*roles, "evaluator"], "user", 7200, extra={"school_id": school})}
     teacher = tok("eval:curriculum-teacher", ["teacher"])
     student = tok("eval:curriculum-student", ["student"])
     c = httpx.Client(base_url=url.rstrip("/"), timeout=300)
     wf = "nexa-wf-curriculum-intelligence"
     info = c.get("/v1/registry/agents/nexa-curriculum-intelligence", headers=teacher).json()
-    if info.get("state") != "active":
+    if info.get("state") not in ("active", "evaluation"):
         print(f"nexa-curriculum-intelligence is not active on this host (current {info.get('version')} "
               f"{info.get('state')}): approve and activate it first, then run the live evaluation.")
         return 2

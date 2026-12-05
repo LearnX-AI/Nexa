@@ -28,6 +28,10 @@ ROLE_PERMISSIONS = {
     # A school NEXA server (NEXA-M2-009): fetches its own school's packages and
     # forwards answer requests on behalf of its students and teachers.
     "edge_node": {"knowledge.query", "knowledge.edge.sync"},
+    # An evaluation identity (release governance, 5 Dec 2026): held alongside a
+    # user role by NEXA's evaluation tools only, never by a real user. It lets an
+    # agent version in evaluation run; it grants nothing else.
+    "evaluator": set(),
 }
 for _r in ("admin", "platform_admin"):
     ROLE_PERMISSIONS[_r] |= {"knowledge.lms.sync", "knowledge.lms.admin"}

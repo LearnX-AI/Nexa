@@ -92,12 +92,12 @@ def live(url: str, school: str, out_dir: str) -> int:
 
     from v1.identity.tokens import issue_token
     from v1.tools.resilience.math_cases import ITEMS, REFUSED
-    student = {"Authorization": "Bearer " + issue_token("eval:math-student", ["student"], "user", 7200,
+    student = {"Authorization": "Bearer " + issue_token("eval:math-student", ["student", "evaluator"], "user", 7200,
                                                         extra={"school_id": school})}
     c = httpx.Client(base_url=url.rstrip("/"), timeout=300)
     wf = "nexa-wf-math-stem"
     info = c.get("/v1/registry/agents/nexa-math-stem", headers=student).json()
-    if info.get("state") != "active":
+    if info.get("state") not in ("active", "evaluation"):
         print(f"nexa-math-stem is not active on this host (current {info.get('version')} {info.get('state')}): "
               "approve and activate it first, then run the live evaluation.")
         return 2

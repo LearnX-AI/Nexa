@@ -73,11 +73,11 @@ def live(url: str, school: str, out_dir: str) -> int:
     from v1.tools.resilience.teacher_cases import BAND, SECTIONS, SUBJECTS, TASKS, WF
 
     def tok(sub, roles):
-        return {"Authorization": "Bearer " + issue_token(sub, roles, "user", 7200, extra={"school_id": school})}
+        return {"Authorization": "Bearer " + issue_token(sub, [*roles, "evaluator"], "user", 7200, extra={"school_id": school})}
     teacher, student = tok("eval:assistant-teacher", ["teacher"]), tok("eval:assistant-student", ["student"])
     c = httpx.Client(base_url=url.rstrip("/"), timeout=300)
     info = c.get("/v1/registry/agents/nexa-teacher-assistant", headers=teacher).json()
-    if info.get("state") != "active":
+    if info.get("state") not in ("active", "evaluation"):
         print(f"nexa-teacher-assistant is not active on this host (current {info.get('version')} "
               f"{info.get('state')}): approve and activate it first, then run the live evaluation.")
         return 2
