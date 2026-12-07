@@ -186,6 +186,9 @@ CURRICULUM_OUTLINE = os.environ.get("NEXA_CURRICULUM_OUTLINE", "true").lower() =
 # question whose assumption the passages contradict is corrected rather than refused.
 GRADE_GUARD = os.environ.get("NEXA_GRADE_GUARD", "true").lower() == "true"
 PREMISE_CORRECTION = os.environ.get("NEXA_PREMISE_CORRECTION", "true").lower() == "true"
+# Science checks on generated answers (v1.shared.science_checks; NEXA-M4-007 root cause): a known base
+# listed as an acid, a Punnett square or ratio that does not match its cross. One rewrite, then removal.
+SCIENCE_CHECKS = os.environ.get("NEXA_SCIENCE_CHECKS", "on").lower() not in ("0", "off", "false", "no")
 
 # General-knowledge answers when the curriculum has no evidence (general.py):
 # off (strict refusal), llm (the general model) or web (web search, then the

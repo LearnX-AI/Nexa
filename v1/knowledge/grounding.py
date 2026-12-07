@@ -234,12 +234,18 @@ SYSTEM_PROMPT = (
     "numbered sources provided. After every sentence that uses a source, cite it with its marker in square "
     "brackets, for example [S1] or [S1][S2]. Use only the markers given; never invent a source, page or "
     "reference. Sources marked authoritative come from the official curriculum; supplementary sources may add "
-    "explanation but must not be used to contradict an authoritative source. Keep each source's own groupings "
-    "and labels: when a source lists items together (for example strong acids and strong bases), do not move "
-    "them under a narrower heading. Never present one example as another (for example a different cross as the "
-    "one asked about); if the sources have no worked example of what is asked, say so rather than making one. "
-    "If the sources do not contain the answer, reply with exactly: INSUFFICIENT_EVIDENCE"
+    "explanation but must not be used to contradict an authoritative source. If the sources do not contain "
+    "the answer, reply with exactly: INSUFFICIENT_EVIDENCE"
 )
+# The instruction above is as before 7 Dec 2026: an added rule on groupings made the
+# acid/base error more frequent (0/5 -> 4/5). Science errors are caught by
+# v1.shared.science_checks instead, which does not depend on the model.
+NOTE_SCIENCE_FIXED = "NEXA's science check found an error in the first draft; this answer was rewritten to correct it."
+NOTE_SCIENCE_REMOVED = ("NEXA's science check removed part of this answer that did not match established science "
+                        "({why}). Check the sources below.")
+SCIENCE_RETRY = ("NEXA's science check found these errors in your answer: {why}. Rewrite the whole answer from the "
+                 "same sources, correcting exactly these errors and changing nothing else; keep the citations. "
+                 "If a correct version of that part is not in the sources, leave it out.")
 AUDIENCE = {
     "student": "Write for a student: clear, simple and step by step.",
     "teacher": "Write for a teacher: precise, and note curriculum references where relevant.",
@@ -443,6 +449,27 @@ async def _premise_correction(question: str, context: str, audience: str,
     return (text, model) if text else None
 
 
+async def _science(text, raw, model, msgs, used, integ, support, trace_id):
+    """The science checks (v1.shared.science_checks): one rewrite with the errors
+    named; if errors remain, the blocks they are in are removed and the answer
+    says so. Returns text, raw, model, a note (or None), integrity, support."""
+    from v1.shared import science_checks as sc
+    issues = sc.check(text)
+    if not issues:
+        return text, raw, model, None, integ, support
+    why = sc.describe(issues)
+    try:
+        raw2, model2 = await GENERATION.run(chat, msgs + [{"role": "assistant", "content": raw},
+                                                          {"role": "user", "content": SCIENCE_RETRY.format(why=why)}],
+                                            trace_id)
+        text2, integ2, support2 = validate(raw2, used)
+        if integ2.valid_markers and not sc.check(text2) and "INSUFFICIENT_EVIDENCE" not in raw2.upper():
+            return text2, raw2, model2, NOTE_SCIENCE_FIXED, integ2, support2
+    except Exception:  # noqa: BLE001 - fall through to removing the wrong part
+        pass
+    return sc.remove(text, issues), raw, model, NOTE_SCIENCE_REMOVED.format(why=why), integ, support
+
+
 async def answer(question: str, result: RetrievalResult, audience: str = "student",
                  trace_id: Optional[str] = None, allow_general: bool = False) -> GroundedAnswer:
     ev = assess(result)
@@ -475,6 +502,10 @@ async def answer(question: str, result: RetrievalResult, audience: str = "studen
                                   "the curriculum passages found do not answer the question", model=model,
                                   citations=_citations(used, result, Integrity(), {}))
     text, integ, support = validate(raw, used)
+    science_note = None
+    if config.SCIENCE_CHECKS:
+        text, raw, model, science_note, integ, support = await _science(text, raw, model, msgs, used, integ, support,
+                                                                       trace_id)
     cites = _citations(used, result, integ, support)
     if premise and not integ.valid_markers:
         ev.reasons.append("the correction cited no passage and was withheld")
@@ -500,7 +531,9 @@ async def answer(question: str, result: RetrievalResult, audience: str = "studen
         notes.append(NOTE_GENERAL_PART)
     if integ.fabricated_markers:
         notes.append(f"removed {len(integ.fabricated_markers)} reference(s) that did not match a source")
-    low = partial or integ.weakly_supported_sentences > 0
+    if science_note:
+        notes.append(science_note)
+    low = partial or integ.weakly_supported_sentences > 0 or bool(science_note and "removed" in science_note)
     return GroundedAnswer(status="grounded_weak" if partial else "grounded", answer=text,
                           confidence="low" if low else "high", notes=notes, citations=cites, evidence=ev,
                           integrity=integ, model=model)
