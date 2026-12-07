@@ -32,18 +32,29 @@ An early reading of the trace blamed the digitised content for this error. That 
 
 The root cause of both errors is **the AI summarisation step**: the model summarising correct sources that are easy to misread (a list mixing acids and bases; a result given only in words, beside a different worked example). The authoritative curriculum, the digitisation of the text and retrieval were correct. Two contributing factors on the content side are the flattened table and the slide's mixed example list.
 
-## Actions
+## What was tried, and the fix
 
-**At the root (the summary step):**
-1. **Done (this change):** the Knowledge Service's answer instruction, for students and teachers alike, now says: keep each source's own groupings and labels; never present one example as another; when the sources have no worked example, say so instead of constructing one. Its effect is measured by re-running the trace (both errors) and the RAG evaluation gate on deploy.
-2. Genetics: NEXA's computed cross replaces AI-written worked examples for crosses. It is already used for diagrams and is correct by calculation.
-3. A verification check on summaries (part of the shared accuracy controls, item 2): each classification ("X is a strong acid") and each worked example must match the passage it cites; one that does not is flagged to the teacher.
+**1. A changed instruction did not work (7 Dec, measured).** The Knowledge Service's answer instruction was given two rules: keep each source's own groupings, and never present one example as another. Re-tracing with 5 answers per question:
+
+| Error | Before the change | After the change |
+|---|---|---|
+| Bases listed as acids | 0 of 5 (0 of 3 earlier) | **4 of 5** |
+| Test-cross square | 4 of 5 (tool not yet reliable) | 4 of 5 (tool not yet reliable) |
+
+The grouping rule made the acid/base error more frequent: the model kept the slide's mixed list "together", inside a table of acids. The test-cross counts were not reliable either: the tool compared table headers without regard to case, so a correct test-cross square (one parent t, t) could be counted as wrong. **Conclusion: the model's instruction is not a dependable control.** The same question gave 0 of 5 and then 4 of 5. The instruction is reverted to its earlier wording.
+
+**2. The fix: science checks that do not depend on the model** (`v1/shared/science_checks.py`), applied by the Knowledge Service to every curriculum answer, so Tutor, Assessment & Feedback, Lesson Planning and Content & Media all receive checked answers:
+- **acids and bases:** a known base listed as an acid (or the reverse), in a sentence list or in a table about acids (or bases). The term lists are expert rules, to be validated by the Chemistry teachers;
+- **genetic crosses:** a Punnett square that does not match the cross it is drawn for, or a ratio stated for a cross that is not its result. Both are recomputed with NEXA's cross calculator (moved to `v1/shared/genetics.py`).
+
+When a check finds an error, the model rewrites the answer once, told exactly what is wrong. If the error remains, or the model is unavailable, the sentence or table containing it is removed, and the answer says so ("NEXA's science check removed part of this answer…"). All 7 Dec live answers are test cases: the 4 wrong acid answers, the wrong test-cross squares, and the correct squares the old tool miscounted. `NEXA_SCIENCE_CHECKS=off` disables the checks.
+
+The tracing tool now uses the same checks, and reports in how many answers the check intervened.
+
+## Further actions
 
 **Content (for the curriculum digitisation team):**
+1. Two-column slide tables lose their structure in extraction ("Common Acids and Bases", slide 11). Improve the extraction, or re-digitise the slide with its table.
+2. Suggest labelling slide 11's examples: "Strong acids: HCl, H₂SO₄; strong bases: NaOH, KOH; weak acids: CH₃COOH, H₂CO₃, HF; weak base: NH₃".
 
-4. Two-column slide tables lose their structure in extraction ("Common Acids and Bases", slide 11). Improve the extraction, or re-digitise the slide with its table.
-5. Suggest labelling slide 11's examples: "Strong acids: HCl, H₂SO₄; strong bases: NaOH, KOH; weak acids: CH₃COOH, H₂CO₃, HF; weak base: NH₃".
-
-**Continuous improvement (item 4):**
-
-6. Both cases become version-controlled regression cases: the question, the passages and the errors that must not appear.
+**Shared accuracy controls (item 2):** the science checks are the first shared control. Their rules grow, by subject, from teachers' verified corrections (item 4).

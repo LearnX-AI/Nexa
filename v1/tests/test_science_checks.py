@@ -1,0 +1,101 @@
+"""Science checks on generated curriculum answers (NEXA-M4-007 root cause, 7 Dec 2026).
+
+The live answers below are from the DGX trace of 7 Dec: the same question gave
+a base listed as an acid in 4 of 5 answers, and test crosses drawn as Tt x Tt."""
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+
+from v1.shared import science_checks as sc
+
+ACID_TABLE = ("## Table Comparing Strong and Weak Acids\n\n| | Strong Acid | Weak Acid |\n| --- | --- | --- |\n"
+              "| Ionisation | Fully | Partly |\n| Examples | HCl, H₂SO₄, NaOH, KOH | CH₃COOH, H₂CO₃, NH₃, HF |\n")
+BAD_TESTCROSS = ("A test cross between a heterozygous tall pea plant (Tt) and a short pea plant (tt):\n\n| | T | t |\n"
+                 "| --- | --- | --- |\n| **T** | TT | Tt |\n| **t** | Tt | tt |\n")
+
+
+@pytest.mark.parametrize("text,kinds", [
+    (ACID_TABLE, {"acid_base"}),
+    ("* Examples of strong acids include HCl, H₂SO₄, and NaOH, while examples of weak acids include CH₃COOH, "
+     "H₂CO₃, and NH₃.", {"acid_base"}),
+    ("Strong bases such as NaOH and HCl dissociate fully.", {"acid_base"}),
+    (BAD_TESTCROSS, {"punnett"}),
+    ("A test cross (Tt x tt) gives a 3:1 ratio of tall to short.", {"ratio"}),
+    ("RrYy × RrYy gives a 3:1 ratio.", {"ratio"}),
+])
+def test_errors_found(text, kinds):
+    assert {i.kind for i in sc.check(text)} == kinds
+
+
+@pytest.mark.parametrize("text", [
+    "Strong acids such as HCl and H₂SO₄ ionise fully [S1]. Strong bases include NaOH and KOH [S2].",
+    "HCl + NaOH → NaCl + H₂O is a neutralisation.",
+    "Examples of strong acids include HCl and NaOH (a base) for comparison.",
+    "| | Strong | Weak |\n| --- | --- | --- |\n| Acids | HCl, H₂SO₄ | CH₃COOH |\n| Bases | NaOH, KOH | NH₃ |\n",
+    ("A test cross between (Tt) and (tt):\n\n| | t | t |\n| --- | --- | --- |\n| **T** | Tt | Tt |\n"
+     "| **t** | tt | tt |\n"),
+    ("for a test cross with a short pea plant (tt), the Punnett square would be:\n\n| | t | T |\n| --- | --- | --- |\n"
+     "| **t** | tt | Tt |\n| **t** | tt | Tt |\n"),
+    "A test cross (Tt x tt) gives a 1:1 ratio. For Tt × Tt the ratio is 3:1.",
+    ("Cross two heterozygous plants (Tt × Tt):\n\n| | T | t |\n| --- | --- | --- |\n| T | TT | Tt |\n"
+     "| t | Tt | tt |\n\nThis gives 3 tall : 1 short."),
+    "RrYy × RrYy gives a 9:3:3:1 ratio.",
+    "In a monohybrid cross the ratio is 3:1.",
+])
+def test_correct_text_passes(text):
+    assert sc.check(text) == []
+
+
+def test_remove_takes_out_only_the_wrong_block():
+    text = "Strong acids ionise fully [S1].\n\n" + ACID_TABLE + "\nWeak acids only partly ionise [S1]."
+    out = sc.remove(text, sc.check(text))
+    assert "NaOH" not in out and "Strong acids ionise fully" in out and "Weak acids only partly" in out
+
+
+# ---------------------------------------------------------------- in the Knowledge Service
+
+USED = [{"marker": "S1", "authoritative": True,
+         "item": {"chunk_id": "c1", "metadata": {}, "text": "Strong acids such as HCl ionise fully. Weak acids such "
+                  "as ethanoic acid only partly ionise. NaOH and KOH are strong bases."}}]
+MSGS = [{"role": "system", "content": "x"}, {"role": "user", "content": "y"}]
+
+
+def run_science(monkeypatch, replies):
+    from v1.knowledge import grounding
+    calls = []
+
+    async def fake_chat(messages, trace_id=None):
+        calls.append(messages)
+        r = replies.pop(0)
+        if isinstance(r, Exception):
+            raise r
+        return r, "nexa-chat-precise"
+    monkeypatch.setattr(grounding, "chat", fake_chat)
+    raw = "Strong acids include HCl and NaOH [S1].\n\nWeak acids only partly ionise [S1]."
+    text, integ, support = grounding.validate(raw, USED)
+    out = asyncio.run(grounding._science(text, raw, "m", MSGS, USED, integ, support, None))
+    return out, calls
+
+
+def test_a_science_error_gets_one_rewrite(monkeypatch):
+    (text, _, _, note, integ, _), calls = run_science(
+        monkeypatch, ["Strong acids include HCl [S1]. NaOH is a strong base [S1].\n\nWeak acids only partly ionise [S1]."])
+    assert "rewritten" in note and "NaOH is a strong base" in text and integ.valid_markers
+    assert len(calls) == 1 and "NaOH is a base, listed as an acid" in calls[0][-1]["content"]
+
+
+def test_an_error_that_survives_the_rewrite_is_removed_and_said(monkeypatch):
+    (text, _, _, note, _, _), _ = run_science(monkeypatch, ["Strong acids include HCl and KOH [S1]."])
+    assert "removed part" in note and "NaOH" not in text and "Weak acids only partly ionise" in text
+
+
+def test_model_down_on_rewrite_still_removes(monkeypatch):
+    (text, _, _, note, _, _), _ = run_science(monkeypatch, [RuntimeError("down")])
+    assert "removed part" in note and "NaOH" not in text
+
+
+def test_the_instruction_is_back_to_before_7_dec():
+    from v1.knowledge import grounding
+    assert "groupings" not in grounding.SYSTEM_PROMPT and grounding.SYSTEM_PROMPT.endswith("INSUFFICIENT_EVIDENCE")

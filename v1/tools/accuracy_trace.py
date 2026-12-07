@@ -53,6 +53,15 @@ class Trace:
     right_context: str              # regex: the terms used correctly nearby (e.g. "base|alkali")
     search: list[str] = field(default_factory=list)   # queries for the digitised-content search
     topic_words: str = ""           # regex: a passage about the topic
+    kinds: tuple = ()               # science_checks issue kinds that are this error
+
+
+def errors(t: "Trace", text: str) -> list[str]:
+    """This error in a text, found by NEXA's science checks (v1.shared.science_checks),
+    the same checks the Knowledge Service applies; each with the block it is in."""
+    from v1.shared import science_checks as sc
+    norm = sc._norm(text)
+    return [f"{i.why}: {norm[i.start:i.end].strip()[:260]}" for i in sc.check(text) if i.kind in t.kinds]
 
 
 TRACES = [
@@ -64,7 +73,7 @@ TRACES = [
           r"|\|\s*examples?\s*\|[^\n]*\b(NaOH|KOH|NH3|NH₃)\b",
           r"\b(base|bases|alkali|alkalis|alkaline)\b",
           ["sodium hydroxide NaOH strong base", "ammonia weak base", "examples of strong acids and weak acids"],
-          r"\b(acid|ionis|ioniz|dissociat)"),
+          r"\b(acid|ionis|ioniz|dissociat)", ("acid_base",)),
     Trace("testcross-ratio", "11", "Mendel's laws of inheritance",
           "A Punnett square for a test cross of a heterozygous tall pea plant (Tt) with a short pea plant (tt).",
           "the test cross (Tt x tt) worked example drawn with a TT cell and given a 3:1 ratio; the correct result is 1 Tt : 1 tt",
@@ -74,7 +83,7 @@ TRACES = [
           r"|(test ?cross|Tt\s*[x×]\s*tt)[\s\S]{0,300}?\|\s*\|\s*T\s*\|\s*t\s*\|",
           r"1\s*:\s*1|half (of )?(the )?offspring (are )?tall and half",
           ["test cross heterozygous with homozygous recessive", "test cross ratio 1:1"],
-          r"\b(allele|cross|Punnett|Mendel|dominant|recessive)"),
+          r"\b(allele|cross|Punnett|Mendel|dominant|recessive)", ("punnett", "ratio")),
 ]
 
 
@@ -89,7 +98,7 @@ def classify(t: Trace, answers: list[dict], passages: list[dict], corpus: list[d
         return "not reproduced", (f"none of {len(answers)} answers stated the error now (the answer model varies)"
                                   + (f"; {len(amb)} retrieved passage(s) contain the terms: read them for wording "
                                      "the model could misplace" if amb else ""))
-    stated = [p for p in passages + corpus if re.search(t.wrong, p["text"], re.I)]
+    stated = [p for p in passages + corpus if errors(t, p["text"])]
     if stated:
         p = stated[0]
         return "digitised content", (f"a digitised passage states it: {p['source']}, page {p.get('page') or '?'} "
@@ -136,14 +145,14 @@ def main(argv=None) -> int:
             for ci in d.get("citations") or []:
                 pv = ci.get("provenance") or {}
                 cites[ci["marker"] + f"#{i}"] = pv.get("chunk_id")
-            bad = [s for s in sentences(d.get("answer", "")) if re.search(t.wrong, s, re.I)]
-            if not bad and re.search(t.wrong, d.get("answer", ""), re.I):
-                bad = [m.group(0)[:300] for m in re.finditer(t.wrong, d.get("answer", ""), re.I)]
+            bad = errors(t, d.get("answer", ""))
             marks = sorted({m for s in bad for m in re.findall(r"\[(S\d+)\]", s)})
+            sci = [n for n in d.get("notes") or [] if "science check" in n]
             answers.append({"status": d.get("status"), "wrong": bool(bad), "sentences": bad, "markers": marks,
-                            "answer": d.get("answer", "")})
+                            "science_check": sci, "answer": d.get("answer", "")})
             print(f"  answer {i + 1}: {d.get('status')}; error {'STATED' if bad else 'not stated'}"
-                  + (f" (cites {', '.join(marks) or 'nothing'})" if bad else ""))
+                  + (f" (cites {', '.join(marks) or 'nothing'})" if bad else "")
+                  + (f"; science check: {'corrected' if 'rewritten' in sci[0] else 'removed a part'}" if sci else ""))
             for s in bad[:3]:
                 print(f"      > {s[:220]}")
         r = c.post("/v1/knowledge/query", headers=h, json={"query": q, "top_k": 12})
@@ -170,13 +179,15 @@ def main(argv=None) -> int:
                                "source": md.get("title") or md.get("source_id"),
                                "page": md.get("page_label") or md.get("page_start"), "authority": md.get("authority_tier"),
                                "uri": md.get("source_uri")})
-        stated = [p for p in passages + corpus if re.search(t.wrong, p["text"], re.I)]
+        stated = [p for p in passages + corpus if errors(t, p["text"])]
         print(f"\n  digitised curriculum searched ({len(corpus)} more passages): "
               f"{len(stated)} passage(s) state the error")
         for p in stated[:5]:
-            m = re.search(t.wrong, p["text"], re.I)
-            print(f"   ! {p['source']} p.{p['page'] or '?'} {p['chunk_id']}: …{p['text'][max(0, m.start() - 80):m.end() + 80]}…")
+            print(f"   ! {p['source']} p.{p['page'] or '?'} {p['chunk_id']}: {errors(t, p['text'])[0][:240]}")
         origin, why = classify(t, answers, passages, corpus)
+        n_sci = sum(1 for x in answers if x["science_check"])
+        print(f"\n  final answers with the error: {sum(x['wrong'] for x in answers)} of {len(answers)}; "
+              f"science check intervened in {n_sci}")
         print(f"\n  ORIGIN: {origin}: {why}")
         report["traces"].append({"id": t.id, "error": t.error, "question": q, "origin": origin, "why": why,
                                  "answers": answers, "passages": passages, "searched": corpus,
