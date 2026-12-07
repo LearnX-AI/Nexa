@@ -393,23 +393,12 @@ def live(url: str, school: str, out_dir: str) -> int:
     return 0 if ok_all else 1
 
 
-PACK_CSS = """body{font-family:Arial,Helvetica,sans-serif;max-width:1000px;margin:24px auto;padding:0 16px;color:#1f2933;
-background:#fff}h1{font-size:24px}h2{font-size:19px;margin-top:36px;border-top:2px solid #d3dae3;padding-top:16px}
-table{border-collapse:collapse;width:100%;font-size:14px}td,th{border:1px solid #d3dae3;padding:6px;text-align:left;
-vertical-align:top}th{background:#eef2f7}.ok{color:#1d6b38;font-weight:bold}.bad{color:#a12020;font-weight:bold}
-.ref{color:#8a5a00;font-weight:bold}pre{white-space:pre-wrap;background:#f6f8fa;padding:10px;font-size:13px}
-.svg{border:1px solid #d3dae3;margin:12px 0;overflow:auto}.svg svg{max-width:100%;height:auto}
-.verdict{border:2px dashed #7b8794;padding:10px;margin-top:10px}.note{background:#fff8e1;padding:10px;border-left:4px solid #e0a800}"""
-
-
-def accuracy_pack(url: str, school: str, out_dir: str) -> int:
+def accuracy_pack(url: str, school: str, out_dir: str, knowledge_url: str = "http://127.0.0.1:8103") -> int:
     """Every diagram benchmark item, live, in evaluation mode (AI-designed
     diagrams stay off for teachers), approved, and written as a review pack for
     the curriculum digitisation team and subject teachers: a review page with
     each diagram, its sources and the checker's verdicts; a CSV for their
     verdicts; and the JSON results."""
-    import csv
-    import html as h
 
     import httpx
 
@@ -417,6 +406,21 @@ def accuracy_pack(url: str, school: str, out_dir: str) -> int:
     hdr = {"Authorization": "Bearer " + issue_token("eval:accuracy-pack", ["teacher", "ai_engineer", "evaluator"], "user", 7200,
                                                     extra={"school_id": school})}
     c = httpx.Client(base_url=url.rstrip("/"), timeout=300)
+    kc = httpx.Client(base_url=knowledge_url.rstrip("/"), timeout=60)
+    chunks: dict[str, dict] = {}
+
+    def passage(src: dict) -> dict:
+        """The cited passage in full, with its source, from the Knowledge Service."""
+        cid = src.get("chunk_id")
+        if cid and cid not in chunks:
+            r = kc.get(f"/v1/knowledge/chunks/{cid}", headers=hdr)
+            chunks[cid] = r.json() if r.status_code == 200 else {}
+        d = chunks.get(cid) or {}
+        so, pv = d.get("source") or {}, d.get("provenance") or {}
+        return {"marker": src.get("marker"), "chunk_id": cid, "text": d.get("text") or "(passage not available)",
+                "title": so.get("title") or src.get("title"), "file_name": so.get("file_name"),
+                "page": pv.get("page_label") or pv.get("page_start") or src.get("page"),
+                "approved_by": so.get("approved_by"), "authority": src.get("authority")}
     bench = json.load(open(os.path.join(os.path.dirname(__file__), "resilience", "diagram_benchmark.json")))
     wf, rows = "nexa-wf-content-media", []
     print(f"Diagram accuracy pack on {url} (evaluation mode; benchmark {bench['version']}, {len(bench['items'])} items)\n")
@@ -457,7 +461,12 @@ def accuracy_pack(url: str, school: str, out_dir: str) -> int:
         outcome = "accurate" if delivered and not missing and not wrong else ("WRONG" if delivered else "refused")
         sources = out.split("## Curriculum sources", 1)[1].split("## Provenance", 1)[0].strip() if "## Curriculum sources" in out else ""
         checks = [(k, (res["steps"].get(k) or {}).get("output") or "") for k in ("media_check", "media_check2")]
-        rows.append({"id": it["id"], "subject": it["subject"], "grade": it["grade"], "topic": it["topic"],
+        look = res["steps"].get("lookup") or {}
+        cited = set(re.findall(r"S\d+", look.get("markers") or ""))
+        srcs = [x for x in look.get("sources") or [] if not cited or x.get("marker") in cited]
+        rows.append({"passages": [passage(x) for x in srcs], "summary": look.get("answer") or "",
+                     "science": look.get("notes") if "science check" in (look.get("notes") or "") else "",
+                     "id": it["id"], "subject": it["subject"], "grade": it["grade"], "topic": it["topic"],
                      "request": it["details"], "computed": bool(it.get("computed")), "outcome": outcome,
                      "end": path[-1] if path else res.get("status"), "corrected": "media_fix" in path,
                      "missing": missing, "wrong": wrong, "run_id": rid, "seconds": round(time.time() - t0, 1),
@@ -465,64 +474,17 @@ def accuracy_pack(url: str, school: str, out_dir: str) -> int:
                      "refusal": "" if delivered else (_why_refused(res) or out[:400])})
         print(f"  {outcome:<8} {it['id']:<20} {rows[-1]['end']:<17}{' (corrected once)' if rows[-1]['corrected'] else ''}"
               + (f"\n      missing {missing} wrong {wrong}" if outcome == "WRONG" else ""))
+    from v1.tools import review_pack
     stamp = _stamp()
     d = os.path.join(out_dir, f"diagram-review-{stamp}")
-    os.makedirs(d, exist_ok=True)
-    delivered = [x for x in rows if x["outcome"] != "refused"]
-    acc = [x for x in delivered if x["outcome"] == "accurate"]
-    summary = (f"{len(delivered)} of {len(rows)} diagrams delivered; {len(acc)} of {len(delivered)} delivered diagrams "
-               f"passed the automatic check; {len(rows) - len(delivered)} refused (nothing shown)")
-    with open(os.path.join(d, "results.json"), "w") as fh:
-        json.dump({"benchmark_version": bench["version"], "summary": summary, "items": rows}, fh, indent=2)
-    with open(os.path.join(d, "review.csv"), "w", newline="") as fh:
-        w = csv.writer(fh)
-        w.writerow(["item", "subject", "grade", "request", "NEXA outcome", "automatic check", "teacher verdict "
-                    "(correct / incorrect / not suitable)", "what is wrong or missing", "reviewer", "date"])
-        for x in rows:
-            auto = ("passed" if x["outcome"] == "accurate" else "failed: missing " + "; ".join(x["missing"])
-                    + " wrong " + "; ".join(x["wrong"]) if x["outcome"] == "WRONG" else "not drawn")
-            w.writerow([x["id"], x["subject"], x["grade"], x["request"], x["outcome"], auto, "", "", "", ""])
-    cls = {"accurate": "ok", "WRONG": "bad", "refused": "ref"}
-    parts = [f"<!DOCTYPE html><html><head><meta charset='utf-8'><title>NEXA diagram review</title>"
-             f"<style>{PACK_CSS}</style></head><body><h1>NEXA diagram accuracy: review pack</h1>",
-             f"<p>{h.escape(summary)}. Benchmark {h.escape(bench['version'])}; run {stamp} on the core DGX.</p>",
-             "<p class='note'>For the curriculum digitisation team and subject teachers. Each diagram below was made "
-             "by NEXA in <b>evaluation mode</b>: AI-designed diagrams are switched off for teachers until they are "
-             "validated; genetic crosses are computed by NEXA. Please judge every <b>delivered</b> diagram for "
-             "scientific accuracy and curriculum alignment, and record your verdict in review.csv (or on this page "
-             "printed). The automatic check uses expert patterns from a draft benchmark that you are also asked to "
-             "review.</p>",
-             "<table><tr><th>Item</th><th>Subject / grade</th><th>Request</th><th>NEXA outcome</th></tr>"]
+    sm = review_pack.write(d, rows, bench, stamp, url)
+    print(f"\n{sm['text']}")
+    if sm["refusal_reasons"]:
+        print("refusal reasons: " + "; ".join(f"{k} ({v})" for k, v in sm["refusal_reasons"].items()))
     for x in rows:
-        parts.append(f"<tr><td><a href='#{x['id']}'>{x['id']}</a></td><td>{x['subject']} {x['grade']}</td>"
-                     f"<td>{h.escape(x['request'])}</td><td class='{cls[x['outcome']]}'>{x['outcome']}"
-                     f"{' (computed)' if x['computed'] else ''}</td></tr>")
-    parts.append("</table>")
-    for x in rows:
-        parts.append(f"<h2 id='{x['id']}'>{x['id']}: {h.escape(x['topic'])} (Grade {x['grade']} {x['subject']})</h2>"
-                     f"<p><b>Request:</b> {h.escape(x['request'])}</p><p><b>NEXA outcome:</b> "
-                     f"<span class='{cls[x['outcome']]}'>{x['outcome']}</span>"
-                     f"{' after one correction' if x['corrected'] else ''}; run {x['run_id']}</p>")
-        if x["svg"]:
-            parts.append(f"<div class='svg'>{x['svg']}</div>")
-        if x["record"]:
-            parts.append(f"<details open><summary><b>What NEXA recorded (each element and its source)</b></summary>"
-                         f"<pre>{h.escape(x['record'])}</pre></details>")
-        if x["outcome"] == "WRONG":
-            parts.append(f"<p class='bad'>Automatic check: missing {h.escape(str(x['missing']))}; "
-                         f"wrong {h.escape(str(x['wrong']))}</p>")
-        if x["refusal"]:
-            parts.append(f"<p><b>Why nothing was drawn:</b></p><pre>{h.escape(x['refusal'])}</pre>")
-        for k, o in x["checks"]:
-            parts.append(f"<details><summary>Independent checker ({k})</summary><pre>{h.escape(o[:3000])}</pre></details>")
-        if x["sources"]:
-            parts.append(f"<details><summary>Curriculum sources used</summary><pre>{h.escape(x['sources'][:6000])}</pre></details>")
-        parts.append("<div class='verdict'><b>Teacher verdict:</b> correct / incorrect / not suitable &nbsp; "
-                     "<b>Comments:</b> ____________________________ &nbsp; <b>Reviewer:</b> __________</div>")
-    parts.append("</body></html>")
-    with open(os.path.join(d, "index.html"), "w") as fh:
-        fh.write("".join(parts))
-    print(f"\n{summary}\nreview pack: {d}/index.html\n             {d}/review.csv\n             {d}/results.json")
+        if x.get("regression"):
+            print(f"  {x['id']}: {x['regression']}")
+    print(f"review pack: {d}/index.html\n             {d}/review.csv\n             {d}/results.json")
     return 0
 
 
@@ -535,9 +497,10 @@ def main(argv=None) -> int:
                     help="live: run every diagram benchmark item in evaluation mode and write a teacher review pack")
     ap.add_argument("--url", default="http://127.0.0.1:8099")
     ap.add_argument("--school", default="pomnsoe")
+    ap.add_argument("--knowledge-url", default="http://127.0.0.1:8103")
     a = ap.parse_args(argv)
     if a.accuracy_pack:
-        return accuracy_pack(a.url, a.school, a.out)
+        return accuracy_pack(a.url, a.school, a.out, a.knowledge_url)
     return live(a.url, a.school, a.out) if a.live else offline(a.out, a.only)
 
 

@@ -484,3 +484,22 @@ Thresholds themselves (90%, 100%, p95 ≤ 180 s) were never lowered.
 - **Video and audio.** A brief can suggest them; NEXA does not make them.
 - **Publishing to the LMS.** The teacher publishes approved material; NEXA does not.
 - **The school server.** The workflow runs on the core. The Media Service is in the Tool Gateway, so diagrams can run on a school server once its package includes it.
+
+## Review pack, verified corrections and reporting (7 Dec 2026; Mr. Chandana items 3–5)
+
+`content_eval --accuracy-pack` now writes one **consolidated, printable review pack** (`v1/tools/review_pack.py`) for the curriculum digitisation team and the Biology, Chemistry and Physics teachers. For every benchmark request it shows:
+
+- the **original curriculum passages in full**, with title, file, page and approver, fetched from the Knowledge Service by the chunks the run cited. The Agent Runtime now records which passages each curriculum lookup used;
+- the diagram, what NEXA recorded for each label, and the independent check;
+- the refusal reason when nothing was drawn;
+- NEXA's AI summary of the passages, marked as **not curriculum text**, with any science-check note;
+- a review form. For a drawn diagram it asks: accurate? matches the passages? suitable for the classroom as drawn? what is wrong or missing? For a refused one: was NEXA right not to draw it?
+
+**Reporting (item 5).** The pack's summary gives, separately:
+- delivered;
+- passed the automatic accuracy check;
+- suitable as drawn on NEXA's reading (cut-off text, markers, labels the checker could not confirm);
+- refused, with counts per refusal reason;
+- regressions against teacher reviews.
+
+**Verified corrections (item 4).** `python -m v1.tools.review_pack import review.csv results.json --by "…"` turns completed reviews into a version-controlled file in `v1/tools/resilience/diagram_reviews/`, committed by pull request. Every later pack flags a diagram identical to one a teacher rejected as a **REGRESSION**, and one a teacher approved as **teacher-verified**. Reviewers' notes become benchmark patterns or science-check rules in reviewed changes that cite the review file.

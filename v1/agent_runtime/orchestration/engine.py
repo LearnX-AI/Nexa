@@ -1095,6 +1095,15 @@ async def _knowledge(run: Run, step: wfm.KnowledgeStep, ctx, timeout: float) -> 
            "markers": ", ".join(marks) or "none",
            "status": data.get("status"),
            "confidence": data.get("confidence"), "citations": len(data.get("citations") or ev),
+           # which passages the answer used (review packs show them in full) and the
+           # Knowledge Service's notes, e.g. a science-check correction (NEXA-M4-007)
+           "sources": [{"marker": c.get("marker"), "chunk_id": (c.get("provenance") or {}).get("chunk_id"),
+                        "title": (c.get("provenance") or {}).get("title"),
+                        "page": (c.get("provenance") or {}).get("page_label")
+                        or (c.get("provenance") or {}).get("page_start"),
+                        "authority": (c.get("provenance") or {}).get("authority_tier")}
+                       for c in (data.get("citations") or [])[:12]],
+           "notes": "; ".join(str(x) for x in (data.get("notes") or []))[:1500],
            "latency_ms": int((time.monotonic() - t0) * 1000)}
     run.trace("knowledge.call", step.id, status=rec["status"], confidence=rec["confidence"],
               citations=rec["citations"], latency_ms=rec["latency_ms"])
