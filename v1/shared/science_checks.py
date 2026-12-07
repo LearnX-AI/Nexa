@@ -62,18 +62,28 @@ def _labelled(cell: str, m: re.Match, word: str) -> bool:
 
 # ---------------------------------------------------------------- tables
 
-TABLE = re.compile(r"(?:^[ \t]*\|.*\|[ \t]*$\n?){2,}", re.M)
+# Markdown tables, and plain-text grids ("T| TT | Tt", in or out of a code block) with their
+# rule lines ("---------"): live 7 Dec, a wrong test cross was rewritten as a plain-text grid.
+TABLE = re.compile(r"(?:^(?:[^\n|]*\|[^\n]*|[ \t]*[-=+:|]{3,}[ \t]*)$\n?){2,}", re.M)
+RULE = re.compile(r"[\s|:\-=+]+")
 
 
 def _cells(line: str) -> list[str]:
-    return [c.strip().strip("*").strip() for c in line.strip().strip("|").split("|")]
+    s = line.strip()
+    s = s[1:] if s.startswith("|") else s
+    s = s[:-1] if s.endswith("|") else s
+    return [c.strip().strip("*`").strip() for c in s.split("|")]
 
 
 def _tables(text: str):
     for m in TABLE.finditer(text):
-        lines = [x for x in m.group(0).splitlines() if x.strip()]
-        rows = [_cells(x) for x in lines if not re.fullmatch(r"[\s|:\-]+", x)]
-        if len(rows) >= 2:
+        lines = [x for x in m.group(0).splitlines() if x.strip() and not RULE.fullmatch(x)]
+        rows = [_cells(x) for x in lines]
+        if len(rows) >= 2 and sum(1 for x in lines if "|" in x) >= 2:
+            # a header without its empty corner cell (" | T | t" over "T| TT | Tt")
+            width = max(len(r) for r in rows[1:])
+            if len(rows[0]) == width - 1:
+                rows[0] = [""] + rows[0]
             yield m.start(), m.end(), rows
 
 
@@ -197,6 +207,22 @@ def _punnett(t: str) -> list[Issue]:
                 if not ok_axes or not ok_cells:
                     out.append(Issue("punnett", s, e, f"this Punnett square does not match the cross {a} × {b} "
                                      f"(gametes {', '.join(sorted(set1))} and {', '.join(sorted(set2))})"))
+        # offspring genotypes given with percentages after the cross ("50% Tt, 25% TT")
+        nxt_cross = min([c for c in starts if c > m.start()] + [m.end() + 600])
+        seg2 = t[m.end():nxt_cross]
+        total = sum(cells.values())
+        claims = [(g, int(p)) for p, g in re.findall(r"\b(\d{1,3})\s*%\s*(?:are\s+|is\s+)?\(?(" + GENO + r")\b", seg2)]
+        claims += [(g, int(p)) for g, p in re.findall(r"\b(" + GENO + r")\)?\s*(?:[:=(–-]\s*)?(\d{1,3})\s*%", seg2)]
+        for g, pct in claims:
+            gg = _genes(g)
+            if not gg or len(gg) != len(ga):
+                continue
+            key = "".join("".join(sorted(g[i:i + 2], key=lambda c: (c.islower(), c))) for i in range(0, len(g), 2))
+            want = round(100 * cells.get(key, 0) / total)
+            if abs(want - pct) > 1:
+                out.append(Issue("ratio", m.start(), nxt_cross, f"{g} is {want}% of the offspring of {a} × {b}, "
+                                 f"not {pct}%"))
+                break
         # a ratio stated for this cross in the same sentence
         sent_end = t.find(".", m.end())
         seg = t[m.start(): sent_end if sent_end != -1 and sent_end - m.end() < 200 else m.end() + 200]
@@ -224,6 +250,51 @@ def _ratios(ga, gb):
     return norm(pheno), norm(geno)
 
 
+# ---------------------------------------------------------------- genotype and phenotype
+
+PHENO = re.compile(r"\b(" + GENO + r")\s*\((?!\s*\d)([a-z][a-z ,/-]{2,60})\)")
+
+
+def _phenotypes(t: str) -> list[Issue]:
+    """Genotypes listed with their phenotypes must agree: the same dominance
+    pattern (e.g. R_yy) always has the same phenotype, and different patterns
+    different ones. Live 7 Dec: 'Rryy (round and yellow)' beside 'RRYY (round
+    and yellow)', and 'rRyy (wrinkled and yellow)'."""
+    out = []
+    by_pattern: dict[tuple, set] = {}
+    by_pheno: dict[str, set] = {}
+    where: dict[str, tuple[int, int]] = {}
+    for m in PHENO.finditer(t):
+        g, ph = m.group(1), re.sub(r"\s+", " ", m.group(2).strip().lower())
+        gg = _genes(g)
+        if not gg or re.fullmatch(r"(homo|hetero)zygous.*|pure.*|parent.*|f\d.*", ph):
+            continue
+        pat = tuple((len(gg), "".join(sorted({a for a, _ in gg})))) + tuple(any(c.isupper() for c in x) for x in
+                                                                          (g[i:i + 2] for i in range(0, len(g), 2)))
+        by_pattern.setdefault(pat, set()).add(ph)
+        by_pheno.setdefault(ph, set()).add(pat)
+        where.setdefault(ph, (m.start(), m.end()))
+        line_s = t.rfind("\n", 0, m.start()) + 1
+        line_e = t.find("\n", m.end())
+        where[g + ph] = (line_s, line_e if line_e != -1 else len(t))
+    for pat, phs in by_pattern.items():
+        if len(phs) > 1:
+            for m in PHENO.finditer(t):
+                ph = re.sub(r"\s+", " ", m.group(2).strip().lower())
+                if ph in phs and (m.group(1) + ph) in where:
+                    s_, e_ = where[m.group(1) + ph]
+                    out.append(Issue("phenotype", s_, e_, f"genotypes with the same dominant and recessive alleles "
+                                     f"are given different phenotypes ({', '.join(sorted(phs))})"))
+    for ph, pats in by_pheno.items():
+        if len({p[0] for p in pats}) == 1 and len(pats) > 1:
+            for m in PHENO.finditer(t):
+                if re.sub(r"\s+", " ", m.group(2).strip().lower()) == ph and (m.group(1) + ph) in where:
+                    s_, e_ = where[m.group(1) + ph]
+                    out.append(Issue("phenotype", s_, e_, f"'{ph}' is given to genotypes with different dominant and "
+                                     "recessive alleles"))
+    return out
+
+
 # ---------------------------------------------------------------- the check
 
 def check(text: str) -> list[Issue]:
@@ -233,6 +304,7 @@ def check(text: str) -> list[Issue]:
     tables = [(s, e) for s, e, _ in _tables(t)]
     out += _acid_base_sentences(t, tables)
     out += _punnett(t)
+    out += _phenotypes(t)
     seen, uniq = set(), []
     for i in out:
         k = (i.kind, i.start, i.why)

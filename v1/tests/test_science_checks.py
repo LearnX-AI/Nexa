@@ -102,3 +102,70 @@ def test_model_down_on_rewrite_still_removes(monkeypatch):
 def test_the_instruction_is_back_to_before_7_dec():
     from v1.knowledge import grounding
     assert "groupings" not in grounding.SYSTEM_PROMPT and grounding.SYSTEM_PROMPT.endswith("INSUFFICIENT_EVIDENCE")
+
+
+# Live 7 Dec accuracy pack: errors the first version of the checks missed.
+LIVE_TC = """**Test Cross:**
+
+For a test cross of a heterozygous tall pea plant (Tt) with a short pea plant (tt), the Punnett square would show:
+
+```
+ | T | t
+---------
+T| TT | Tt
+t| Tt | tt
+```
+
+The expected ratios are:
+* 50% Tt (heterozygous)
+* 25% TT (homozygous dominant)
+* 25% tt (homozygous recessive)
+"""
+LIVE_DI = """Let's say we have two pea plants that are heterozygous for seed shape (Rr) and seed colour (Yy).
+
+| | R | r |
+| --- | --- | --- |
+| **Y** | RY | Ry |
+| **y** | Ry | ry |
+
+The possible phenotypes are:
+
+* RRYY (round and yellow)
+* RRYy (round and yellow)
+* RryY (round and yellow)
+* Rryy (round and yellow)
+* rRyy (wrinkled and yellow)
+* rRyY (wrinkled and yellow)
+* rryY (wrinkled and yellow)
+* rryy (wrinkled and yellow)
+"""
+OK_TC = """A test cross of Tt with tt:
+
+```
+ | t | t
+---------
+T| Tt | Tt
+t| tt | tt
+```
+50% Tt (tall) and 50% tt (short)."""
+OK_DI = "* RRYY (round and yellow)\n* RrYy (round and yellow)\n* Rryy (round and green)\n* rrYy (wrinkled and yellow)\n* rryy (wrinkled and green)"
+OK_MONO = "Tt × Tt gives 25% TT, 50% Tt and 25% tt. TT (tall), Tt (tall), tt (short)."
+
+
+def test_plain_text_grid_and_percentages():
+    kinds = {i.kind for i in sc.check(LIVE_TC)}
+    assert kinds == {"punnett", "ratio"}
+
+
+def test_genotype_phenotype_disagreement():
+    assert {i.kind for i in sc.check(LIVE_DI)} == {"phenotype"}
+
+
+def test_correct_grids_percentages_and_phenotypes_pass():
+    assert sc.check(OK_TC) == [] and sc.check(OK_DI) == [] and sc.check(OK_MONO) == []
+
+
+def test_removing_the_wrong_test_cross_keeps_the_rest():
+    text = "A test cross reveals a hidden genotype [S1].\n\n" + LIVE_TC
+    out = sc.remove(text, sc.check(text))
+    assert "25% TT" not in out and "T| TT" not in out and "reveals a hidden genotype" in out
