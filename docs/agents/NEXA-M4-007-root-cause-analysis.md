@@ -35,7 +35,7 @@ The root cause of both errors is **the AI summarisation step**: the model summar
 ## Actions
 
 **At the root (the summary step):**
-1. The summary prompt (Knowledge Service answers for teacher material): keep the source's own groupings and labels; never present one example as another; when the sources have no worked example, say so instead of constructing one.
+1. **Done (this change):** the Knowledge Service's answer instruction, for students and teachers alike, now says: keep each source's own groupings and labels; never present one example as another; when the sources have no worked example, say so instead of constructing one. Its effect is measured by re-running the trace (both errors) and the RAG evaluation gate on deploy.
 2. Genetics: NEXA's computed cross replaces AI-written worked examples for crosses. It is already used for diagrams and is correct by calculation.
 3. A verification check on summaries (part of the shared accuracy controls, item 2): each classification ("X is a strong acid") and each worked example must match the passage it cites; one that does not is flagged to the teacher.
 
