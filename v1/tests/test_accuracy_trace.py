@@ -28,7 +28,7 @@ def test_live_answers_of_7_dec():
                          "CH₃COOH, H₂CO₃, NH₃, HF |\n")
     assert errors(acids, "Examples of strong acids include HCl, H₂SO₄, and NaOH, while examples of weak acids "
                          "include CH₃COOH, H₂CO₃, and NH₃.")
-    ok_square = ("A test cross with a short pea plant (tt), the Punnett square would be:\n\n| | t | T |\n"
+    ok_square = ("A test cross of a tall plant (Tt) with a short pea plant (tt), the Punnett square would be:\n\n| | t | T |\n"
                  "| --- | --- | --- |\n| **t** | tt | Tt |\n| **t** | tt | Tt |\n")
     assert not errors(cross, ok_square)
     assert errors(cross, "A test cross between (Tt) and (tt):\n\n| | T | t |\n| --- | --- | --- |\n"

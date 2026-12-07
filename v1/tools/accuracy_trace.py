@@ -83,7 +83,7 @@ TRACES = [
           r"|(test ?cross|Tt\s*[x×]\s*tt)[\s\S]{0,300}?\|\s*\|\s*T\s*\|\s*t\s*\|",
           r"1\s*:\s*1|half (of )?(the )?offspring (are )?tall and half",
           ["test cross heterozygous with homozygous recessive", "test cross ratio 1:1"],
-          r"\b(allele|cross|Punnett|Mendel|dominant|recessive)", ("punnett", "ratio")),
+          r"\b(allele|cross|Punnett|Mendel|dominant|recessive)", ("punnett", "ratio", "unverified")),
 ]
 
 
