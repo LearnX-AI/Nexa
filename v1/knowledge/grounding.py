@@ -234,8 +234,11 @@ SYSTEM_PROMPT = (
     "numbered sources provided. After every sentence that uses a source, cite it with its marker in square "
     "brackets, for example [S1] or [S1][S2]. Use only the markers given; never invent a source, page or "
     "reference. Sources marked authoritative come from the official curriculum; supplementary sources may add "
-    "explanation but must not be used to contradict an authoritative source. If the sources do not contain "
-    "the answer, reply with exactly: INSUFFICIENT_EVIDENCE"
+    "explanation but must not be used to contradict an authoritative source. Keep each source's own groupings "
+    "and labels: when a source lists items together (for example strong acids and strong bases), do not move "
+    "them under a narrower heading. Never present one example as another (for example a different cross as the "
+    "one asked about); if the sources have no worked example of what is asked, say so rather than making one. "
+    "If the sources do not contain the answer, reply with exactly: INSUFFICIENT_EVIDENCE"
 )
 AUDIENCE = {
     "student": "Write for a student: clear, simple and step by step.",
