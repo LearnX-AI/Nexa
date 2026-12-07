@@ -86,3 +86,24 @@ Of the 6 refusals:
 | Dihybrid: "Rryy (round and yellow)", "rRyy (wrinkled and yellow)" | The check only compared crosses of the same gene | A new check: genotypes with the same dominant/recessive pattern must have the same phenotype, and different patterns different phenotypes |
 
 Both live texts are now test cases, with the correct versions as controls.
+
+## Review of the 8 Dec accuracy pack (run 20261207-2327): verify, don't chase
+
+**Diagrams.** 10 of 14 were delivered, and none had a scientific error:
+- the computed dihybrid cross (9 : 3 : 3 : 1) is now delivered;
+- the wave comparison table names its rows;
+- the acid table is correct but still does not name its rows "strong" and "weak".
+
+The 4 refusals were right: pH labels at the wrong values; claims not in the passages; wrong or missing terms.
+
+**AI summaries.** Three errors were in forms the checks did not know:
+- a test-cross "genotypic ratio 1:1 (TT:Tt)", and a table with whole genotypes on its axes;
+- a made-up dihybrid table ("Rw", "yR") and "genotypes RY, Ry, Rw, and yy";
+- an F1/F2 summary saying the sources give no ratio (they give 3 : 1). This is misleading, not false science.
+
+Catching each new form one by one does not end, so the checks now **fail closed for genetics**. NEXA shows only what it can verify:
+- a Punnett-style table must match a cross named before it and recomputed by NEXA's calculator;
+- a ratio labelled with genotypes must be that cross's result;
+- a list of offspring "genotypes" must be genotypes.
+
+Anything else is removed, and the answer says so. A correct square shown without the cross it belongs to is also removed, because NEXA cannot tell which cross it is for. This is a deliberate trade: completeness for accuracy. All three live texts are test cases, with correct controls.

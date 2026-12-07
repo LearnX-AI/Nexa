@@ -37,7 +37,7 @@ def test_errors_found(text, kinds):
     "| | Strong | Weak |\n| --- | --- | --- |\n| Acids | HCl, H₂SO₄ | CH₃COOH |\n| Bases | NaOH, KOH | NH₃ |\n",
     ("A test cross between (Tt) and (tt):\n\n| | t | t |\n| --- | --- | --- |\n| **T** | Tt | Tt |\n"
      "| **t** | tt | tt |\n"),
-    ("for a test cross with a short pea plant (tt), the Punnett square would be:\n\n| | t | T |\n| --- | --- | --- |\n"
+    ("for a test cross of a tall plant (Tt) with a short pea plant (tt), the Punnett square would be:\n\n| | t | T |\n| --- | --- | --- |\n"
      "| **t** | tt | Tt |\n| **t** | tt | Tt |\n"),
     "A test cross (Tt x tt) gives a 1:1 ratio. For Tt × Tt the ratio is 3:1.",
     ("Cross two heterozygous plants (Tt × Tt):\n\n| | T | t |\n| --- | --- | --- |\n| T | TT | Tt |\n"
@@ -158,7 +158,8 @@ def test_plain_text_grid_and_percentages():
 
 
 def test_genotype_phenotype_disagreement():
-    assert {i.kind for i in sc.check(LIVE_DI)} == {"phenotype"}
+    # the phenotype list disagrees with itself; the gamete table above it cannot be verified either
+    assert {i.kind for i in sc.check(LIVE_DI)} == {"phenotype", "unverified"}
 
 
 def test_correct_grids_percentages_and_phenotypes_pass():
@@ -169,3 +170,36 @@ def test_removing_the_wrong_test_cross_keeps_the_rest():
     text = "A test cross reveals a hidden genotype [S1].\n\n" + LIVE_TC
     out = sc.remove(text, sc.check(text))
     assert "25% TT" not in out and "T| TT" not in out and "reveals a hidden genotype" in out
+
+
+# Live 7 Dec (run 20261207-2327): forms the checks did not know. NEXA now shows only genetics it can
+# verify: a Punnett-style table must match a cross it can recompute; a genotype-labelled ratio must
+# be that cross's result; a list of "genotypes" must be genotypes.
+LIVE_TC2 = ("For a test cross between a heterozygous tall pea plant (Tt) and a short pea plant (tt), we can use the "
+            "following Punnett square:\nThe expected genotypic ratio is 1:1 (TT:Tt) and phenotypic ratio is also 1:1 "
+            "(tall:short).\n\nGeneral information (not from your curriculum materials):\n| | tt | Tt |\n| --- | --- | --- |\n"
+            "| **Tt** | Tt | TT |\n| **tt** | tt | Tt |\n")
+LIVE_DI2 = ("Suppose we want to create a dihybrid cross between two pea plants that are heterozygous for seed shape "
+            "and seed colour. The Punnett square would look like this:\n| | Yellow | Green |\n| --- | --- | --- |\n"
+            "| Round | RY | Rw |\n| Wrinkly | yR | yy |\nThe possible genotypes of the offspring are: RY, Ry, Rw, and yy.")
+
+
+def test_only_verifiable_genetics_is_shown():
+    assert {i.kind for i in sc.check(LIVE_TC2)} == {"punnett", "unverified"} and len(sc.check(LIVE_TC2)) == 2
+    assert {i.kind for i in sc.check(LIVE_DI2)} == {"unverified"} and len(sc.check(LIVE_DI2)) == 2
+    out = sc.remove(LIVE_DI2, sc.check(LIVE_DI2))
+    assert "Rw" not in out and "dihybrid cross" in out
+
+
+def test_a_square_without_a_named_cross_is_not_shown():
+    # fail closed: NEXA cannot tell which cross it is for
+    assert {i.kind for i in sc.check("| | t | T |\n| --- | --- | --- |\n| t | tt | Tt |\n| t | tt | Tt |\n")} == {"unverified"}
+
+
+@pytest.mark.parametrize("text", [
+    "For Tt × tt the genotypic ratio is 1:1 (Tt:tt).",
+    "The possible genotypes of the offspring are: TT, Tt and tt.",
+    ("Cross Tt × Tt:\n\n| | T | t |\n| --- | --- | --- |\n| T | TT | Tt |\n| t | Tt | tt |\n"),
+])
+def test_verifiable_genetics_stays(text):
+    assert sc.check(text) == []

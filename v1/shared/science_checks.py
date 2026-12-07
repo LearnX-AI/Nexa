@@ -250,6 +250,79 @@ def _ratios(ga, gb):
     return norm(pheno), norm(geno)
 
 
+# ---------------------------------------------------------------- fail closed: only what NEXA can verify
+
+ALLELES = re.compile(r"^(?:[A-Za-z]{2}){1,2}$")
+
+
+def _pair_ok(x: str) -> bool:
+    """A genotype written as allele pairs: Tt, TT, RrYy (each pair one letter, any case)."""
+    return bool(ALLELES.match(x)) and all(x[i].lower() == x[i + 1].lower() for i in range(0, len(x), 2))
+
+
+def _genotype_table(rows: list[list[str]]) -> bool:
+    """A table that looks like a Punnett square: most body cells are genotype-like (2 or 4 letters)."""
+    body = [c for r in rows[1:] for c in r[1:] if c]
+    return len(body) >= 2 and sum(1 for c in body if re.fullmatch(r"[A-Za-z]{2}|[A-Za-z]{4}", c)) >= 0.75 * len(body)
+
+
+def _unverified(t: str, flagged: list[Issue]) -> list[Issue]:
+    """Genetics NEXA cannot verify is not shown (7 Dec: the AI kept finding new wrong forms).
+    A Punnett-style table must be one _punnett() checked against a cross named before it;
+    a ratio labelled with genotypes ('1:1 (TT:Tt)') must be the result of such a cross."""
+    out = []
+    crosses = list(_crosses(t))
+    done = {(i.start, i.end) for i in flagged}
+    for s, e, rows in _tables(t):
+        if (s, e) in done or not _genotype_table(rows):
+            continue
+        before = [c for c in crosses if c[0].end() <= s]
+        ok = False
+        if before:
+            m, a, b, ga, gb = before[-1]
+            set1, set2, cells = _expected(ga, gb)
+            cols = [c for c in rows[0][1:] if c]
+            labels = [r[0] for r in rows[1:] if r and r[0]]
+            body = [c for r in rows[1:] for c in r[1:] if c]
+            norm = ["".join("".join(sorted(x[i:i + 2], key=lambda c: (c.islower(), c))) for i in range(0, len(x), 2))
+                    for x in body]
+            ok = (({*cols} == set1 and {*labels} == set2) or ({*cols} == set2 and {*labels} == set1)) \
+                and all(c in cells for c in norm)
+        if not ok:
+            out.append(Issue("unverified", s, e, "a Punnett square NEXA could not verify against the cross it is for"))
+    # a list of offspring "genotypes" that are not genotypes ("RY, Ry, Rw, and yy")
+    for m in re.finditer(r"\bgenotypes?\b[^.\n:]{0,60}?(?:\bare\b|:)\s*((?:[A-Za-z]{2,4}(?:\s*,\s*|\s*,?\s*and\s+|\s+or\s+)?){2,})",
+                         t, re.I):
+        toks = re.findall(r"\b([A-Za-z]{2,4})\b", m.group(1))
+        toks = [x for x in toks if x.lower() not in ("and", "or", "the")]
+        if len(toks) >= 2 and any(re.search(r"[A-Z]", x) for x in toks) and not all(_pair_ok(x) for x in toks):
+            ls = t.rfind("\n", 0, m.start()) + 1
+            le = t.find("\n", m.end())
+            out.append(Issue("unverified", ls, le if le != -1 else len(t),
+                             f"{', '.join(x for x in toks if not _pair_ok(x))} are not genotypes"))
+    lab = re.compile(r"\b(\d+(?:\s*:\s*\d+)+)\s*\(\s*((?:[A-Za-z]{2,4})(?:\s*:\s*[A-Za-z]{2,4})+)\s*\)")
+    for m in lab.finditer(t):
+        nums = [int(x) for x in re.findall(r"\d+", m.group(1))]
+        genos = [g.strip() for g in m.group(2).split(":")]
+        if len(nums) != len(genos) or not all(_pair_ok(g) for g in genos):
+            continue
+        before = [c for c in crosses if c[0].end() <= m.start()]
+        ok = False
+        if before:
+            _, a, b, ga, gb = before[-1]
+            _, _, cells = _expected(ga, gb)
+            keys = ["".join("".join(sorted(g[i:i + 2], key=lambda c: (c.islower(), c))) for i in range(0, len(g), 2))
+                    for g in genos]
+            got = [cells.get(k, 0) for k in keys]
+            ok = all(got) and all(x * nums[0] == got[0] * n for x, n in zip(got, nums))
+        if not ok:
+            ls = t.rfind("\n", 0, m.start()) + 1
+            le = t.find("\n", m.end())
+            out.append(Issue("unverified", ls, le if le != -1 else len(t),
+                             f"the ratio {m.group(1)} ({m.group(2)}) is not the result of the cross it describes"))
+    return out
+
+
 # ---------------------------------------------------------------- genotype and phenotype
 
 PHENO = re.compile(r"\b(" + GENO + r")\s*\((?!\s*\d)([a-z][a-z ,/-]{2,60})\)")
@@ -305,6 +378,7 @@ def check(text: str) -> list[Issue]:
     out += _acid_base_sentences(t, tables)
     out += _punnett(t)
     out += _phenotypes(t)
+    out += _unverified(t, out)
     seen, uniq = set(), []
     for i in out:
         k = (i.kind, i.start, i.why)
