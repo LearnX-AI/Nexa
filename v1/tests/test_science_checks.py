@@ -21,6 +21,7 @@ BAD_TESTCROSS = ("A test cross between a heterozygous tall pea plant (Tt) and a 
     ("* Examples of strong acids include HCl, H₂SO₄, and NaOH, while examples of weak acids include CH₃COOH, "
      "H₂CO₃, and NH₃.", {"acid_base"}),
     ("Strong bases such as NaOH and HCl dissociate fully.", {"acid_base"}),
+    ("Strong acids are HCl, H₂SO₄ and NaOH.", {"acid_base"}),
     (BAD_TESTCROSS, {"punnett"}),
     ("A test cross (Tt x tt) gives a 3:1 ratio of tall to short.", {"ratio"}),
     ("RrYy × RrYy gives a 3:1 ratio.", {"ratio"}),
@@ -43,6 +44,8 @@ def test_errors_found(text, kinds):
      "| t | Tt | tt |\n\nThis gives 3 tall : 1 short."),
     "RrYy × RrYy gives a 9:3:3:1 ratio.",
     "In a monohybrid cross the ratio is 3:1.",
+    "When base is added, H₂CO₃ neutralizes it.",            # live false alarm, 7 Dec (Lesson Note p.9)
+    "Acids are substances that release H⁺ ions, while a base such as NaOH releases OH⁻.",
 ])
 def test_correct_text_passes(text):
     assert sc.check(text) == []

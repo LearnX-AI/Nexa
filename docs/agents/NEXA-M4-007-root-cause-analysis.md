@@ -51,6 +51,15 @@ When a check finds an error, the model rewrites the answer once, told exactly wh
 
 The tracing tool now uses the same checks, and reports in how many answers the check intervened.
 
+**3. Measured on the DGX (7 Dec, after deploying the checks; 5 answers per question):**
+
+| Error | Final answers with the error | Science check intervened |
+|---|---|---|
+| Bases listed as acids | **0 of 5** (4 of 5 before) | 2 (both rewritten correctly) |
+| Test-cross square | **0 of 5** (4 of 5 before) | 3 (1 rewritten, 2 with the wrong part removed and the reader told) |
+
+The model still makes these errors in about half of its first drafts. The check stops them reaching the reader. The run also found one false alarm in a correct lesson-note sentence ("When base is added, H₂CO₃ neutralizes it"), read as an acid listed as a base. "is" no longer introduces a list, and "are" does so only when a known acid or base follows at once. The sentence is now a test case.
+
 ## Further actions
 
 **Content (for the curriculum digitisation team):**
