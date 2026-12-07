@@ -36,7 +36,11 @@ ACIDS = [r"HCl", r"HNO3", r"H2SO4", r"HBr", r"HI", r"HClO4", r"CH3COOH", r"H2CO3
          r"acetic acid", r"carbonic acid", r"hydrofluoric acid", r"phosphoric acid", r"citric acid"]
 BASE_RE = re.compile(r"(?<![A-Za-z0-9(])(" + "|".join(BASES) + r")(?![A-Za-z0-9])", re.I)
 ACID_RE = re.compile(r"(?<![A-Za-z0-9(])(" + "|".join(ACIDS) + r")(?![A-Za-z0-9])")
-LIST_INTRO = r"(?:,? such as| include[sd]?| including| like| are| is|:| e\.g\.?,?|,? for example,?| examples? (?:are|include)?:?)"
+# " are" introduces a list only when a known acid or base follows at once ("strong acids are HCl, ...");
+# " is" never does ("when base is added, H2CO3 neutralizes it": a false alarm on 7 Dec).
+_TERMS = "|".join(BASES + ACIDS)
+LIST_INTRO = (r"(?:,? such as| include[sd]?| including| like| are(?=\s+(?:" + _TERMS + r"))|:| e\.g\.?,?"
+              r"|,? for example,?| examples? (?:are|include)?:?)")
 
 
 @dataclass
