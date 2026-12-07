@@ -822,7 +822,7 @@ def checker_sees_which_generations_a_cross_shows():
     with World(model(spec=cross), Knowledge(), proposals=True) as w:
         _start(w, "diagram", details="A cross of TT and tt, showing the F1 and then the F2")
         chk = next(c["prompt"] for c in w.model.calls if "You are an independent checker" in c["prompt"])
-        return ("F2 genotypes: shown (computed by NEXA)" in chk and "F1: all Tt" in chk
+        return ("F2 genotypes: shown (computed by NEXA)" in chk and "F1: all Tt" in chk and "Punnett square: drawn by NEXA" in chk
                 and "1 TT : 2 Tt" not in chk), chk[-400:]
 
 

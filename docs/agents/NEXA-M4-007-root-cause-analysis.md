@@ -67,3 +67,22 @@ The model still makes these errors in about half of its first drafts. The check 
 2. Suggest labelling slide 11's examples: "Strong acids: HCl, H₂SO₄; strong bases: NaOH, KOH; weak acids: CH₃COOH, H₂CO₃, HF; weak base: NH₃".
 
 **Shared accuracy controls (item 2):** the science checks are the first shared control. Their rules grow, by subject, from teachers' verified corrections (item 4).
+
+## Review of the 7 Dec accuracy pack (run 20261207-0822)
+
+None of the 8 delivered diagrams had a scientific error; 7 were suitable as drawn. The strong/weak acid table did not name its rows "strong" and "weak", and the automatic check failed it correctly.
+
+Of the 6 refusals:
+- **3 were right:** a pH label "strong acid" at pH 5; a wave table without the examples asked for; definitions attached to the wrong genetic terms.
+- **3 were wrong:**
+  - the computed dihybrid cross: the completeness checker was not told that the Punnett square itself is drawn, so it reported it missing. Fixed: the checker is now told;
+  - the nucleotide and wave-parts concept maps: a group heading had no source marker. The renderer draws flat concept maps only. Refusing is the safe outcome, so this is left as is for now.
+
+**The AI summaries still contained errors the first science checks missed.** These summaries are also shown to teachers as "Curriculum sources" in Content & Media documents.
+
+| Summary error | Why the check missed it | Fix |
+|---|---|---|
+| Test cross: a rewritten summary showed a T,t × T,t square with "50% Tt, 25% TT, 25% tt" | The rewrite used a plain-text grid in a code block, not a markdown table | The check now reads plain-text grids and their rule lines, and checks offspring percentages after a cross against NEXA's cross calculator |
+| Dihybrid: "Rryy (round and yellow)", "rRyy (wrinkled and yellow)" | The check only compared crosses of the same gene | A new check: genotypes with the same dominant/recessive pattern must have the same phenotype, and different patterns different phenotypes |
+
+Both live texts are now test cases, with the correct versions as controls.

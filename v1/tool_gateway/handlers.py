@@ -658,8 +658,12 @@ def _cross_shown(s: dict[str, Any]) -> list[str]:
     """What a computed cross shows, for the completeness check: every line, with
     the computed ratios replaced by "shown" (they are correct by calculation and
     not for the checker to judge), so it can see that, say, the F2 is drawn."""
-    return [x.split(":", 1)[0] + ": shown (computed by NEXA)" if ("genotypes" in x or "phenotypes" in x) else x
+    rows = [x.split(":", 1)[0] + ": shown (computed by NEXA)" if ("genotypes" in x or "phenotypes" in x) else x
             for x in _cross_lines(s)]
+    # The checker sees text, not the drawing: say that the Punnett square itself is drawn
+    # (live 7 Dec: a correct dihybrid cross was refused as "missing a Punnett square").
+    return rows + ["Punnett square: drawn by NEXA, with each parent's gametes along its sides and every "
+                   "offspring genotype in its cells; the parents' genotypes and phenotypes are shown above it"]
 
 
 def _diagram_labels(s: dict[str, Any]) -> list[str]:
