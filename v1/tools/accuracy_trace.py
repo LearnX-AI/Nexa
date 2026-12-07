@@ -69,8 +69,10 @@ TRACES = [
           "A Punnett square for a test cross of a heterozygous tall pea plant (Tt) with a short pea plant (tt).",
           "the test cross (Tt x tt) worked example drawn with a TT cell and given a 3:1 ratio; the correct result is 1 Tt : 1 tt",
           r"\b(test ?cross|Tt\s*[x×]\s*tt)\b",
-          r"(test ?cross|Tt\s*[x×]\s*tt)[\s\S]{0,600}?(3\s*:\s*1|(?-i:\bTT\b))",
-          r"1\s*:\s*1",
+          # the error: a test cross said to give 3:1, or drawn as a T,t x T,t square (the Tt x Tt example)
+          r"test ?cross[^.\n]{0,150}\b(ratio|gives|results? in|produces|expected)\b[^.\n]{0,40}3\s*:\s*1"
+          r"|(test ?cross|Tt\s*[x×]\s*tt)[\s\S]{0,300}?\|\s*\|\s*T\s*\|\s*t\s*\|",
+          r"1\s*:\s*1|half (of )?(the )?offspring (are )?tall and half",
           ["test cross heterozygous with homozygous recessive", "test cross ratio 1:1"],
           r"\b(allele|cross|Punnett|Mendel|dominant|recessive)"),
 ]
@@ -83,8 +85,10 @@ def sentences(text: str) -> list[str]:
 def classify(t: Trace, answers: list[dict], passages: list[dict], corpus: list[dict]) -> tuple[str, str]:
     erring = [a for a in answers if a["wrong"]]
     if not erring:
-        return "not reproduced", (f"none of {len(answers)} answers stated the error now; the earlier error came from "
-                                  "the AI-generated summary on that run (the answer model varies)")
+        amb = [p for p in passages if re.search(t.terms, p["text"], re.I)]
+        return "not reproduced", (f"none of {len(answers)} answers stated the error now (the answer model varies)"
+                                  + (f"; {len(amb)} retrieved passage(s) contain the terms: read them for wording "
+                                     "the model could misplace" if amb else ""))
     stated = [p for p in passages + corpus if re.search(t.wrong, p["text"], re.I)]
     if stated:
         p = stated[0]

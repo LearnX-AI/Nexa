@@ -46,4 +46,20 @@ def test_testcross_pattern():
     import re
     t = TRACES[1]
     assert re.search(t.wrong, "In a test cross (Tt x tt) the expected ratio is 3:1.", re.I)
+    assert re.search(t.wrong, "A test cross between Tt and tt:\n\n| | T | t |\n| --- | --- | --- |\n| **T** | TT |", re.I)
     assert not re.search(t.wrong, "In a test cross (Tt x tt) the expected ratio is 1 Tt : 1 tt.", re.I)
+    # The live 7 Dec false alarm: correct curriculum text named the content as the origin.
+    src = ("A test cross solves this by crossing the unknown tall plant with a homozygous recessive (short, tt) plant. "
+           "If the tall plant is TT, all the offspring are tall. Figure 3: A test cross reveals whether the tall parent "
+           "is TT or Tt. Worked Example - A Monohybrid Cross. Tt x Tt -> 1 TT: 2 Tt: 1 tt -> 3 tall: 1 short")
+    assert not re.search(t.wrong, src, re.I)
+
+
+def test_testcross_live_case_is_interpretation():
+    t = TRACES[1]
+    src = ("The Test Cross. A test cross solves this by crossing the unknown tall plant with a homozygous recessive "
+           "(short, tt) plant. If the tall plant is TT, all the offspring are tall. But if it is Tt, then about half the "
+           "offspring are tall and half are short. Worked Example - A Monohybrid Cross. Tt x Tt -> 3 tall: 1 short")
+    wrong = {"wrong": True, "answer": "A test cross of Tt and tt:\n\n| | T | t |"}
+    o, why = classify(t, [wrong], [{"chunk_id": "c", "text": src, "source": "Lesson Notes", "page": 5}], [])
+    assert o == "model interpretation" and "correctly" in why
