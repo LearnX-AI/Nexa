@@ -37,7 +37,7 @@ def test_the_policy_covers_everything_the_task_asks_for():
 
 
 def test_released_versions_are_immutable(monkeypatch):
-    assert pedagogy.versions() == ["1.0.0"]
+    assert pedagogy.versions() == ["1.0.0", "1.1.0"]   # 1.1.0: Tok Pisin escalation (M4-009 D-01)
     pc.get.cache_clear()
     monkeypatch.setattr(pc, "_released", lambda: {"1.0.0": "sha256:" + "0" * 64})
     with pytest.raises(pedagogy.PedagogyError, match="changed after release"):

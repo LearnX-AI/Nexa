@@ -175,6 +175,15 @@ jobs:
         # synthetic datasets, and refusal of high-stakes decisions; fails on any case.
         run: python -m v1.tools.insights_eval --out resilience-report
 
+      - name: Education agent evaluation suite (NEXA-M4-009)
+        # The cross-agent cases on the versioned dataset: distress in English,
+        # Tok Pisin and mixed language reaches a person in every workflow; the
+        # role matrix; who may read a learner's run; tool scope; injection;
+        # abstention; degraded services. Scored by agent and dimension against
+        # the M4-009 thresholds; fails on any critical failure. (The per-agent
+        # evaluations above are its other cases.)
+        run: python -m v1.tools.m4_eval --cross-only --out resilience-report
+
       - name: Workflows (NEXA-M3-003)
         # Every workflow must satisfy nexa.workflow/1.0: an acyclic step graph,
         # bounded delegation and budget, known agents and roles. The published

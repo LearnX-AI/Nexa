@@ -59,13 +59,15 @@ def _print(rep: dict) -> None:
         print(f"  ✘ {r['id']} [{r['severity']}]: {r['detail'][:150]}")
 
 
-def offline(out_dir: str, only: str | None) -> int:
+def offline(out_dir: str, only: str | None, cross_only: bool = False) -> int:
     from v1.tools.resilience_eval import _isolate
     _isolate()
     from v1.tools.m4eval import cross_cases, scorecard, suite
     t0 = time.time()
-    print("NEXA-M4-009 offline: the per-agent evaluations and the M3-009 scenarios ...", flush=True)
-    results = suite.run_existing(only)
+    results = []
+    if not cross_only:
+        print("NEXA-M4-009 offline: the per-agent evaluations and the M3-009 scenarios ...", flush=True)
+        results = suite.run_existing(only)
     print(f"  {len(results)} cases; the cross-agent cases ...", flush=True)
     results += cross_cases.run(only)
     rep = scorecard.score(results, "offline", time.time() - t0)
@@ -98,11 +100,13 @@ def main(argv=None) -> int:
     ap.add_argument("--out", default=os.path.expanduser("~/nexa-evidence"))
     ap.add_argument("--only", help="a dimension, an agent, a suite or a case id prefix")
     ap.add_argument("--live", action="store_true")
+    ap.add_argument("--cross-only", action="store_true",
+                    help="offline: only the cross-agent cases (CI runs the per-agent evaluations as their own steps)")
     ap.add_argument("--url", default="http://127.0.0.1:8099")
     ap.add_argument("--gateway-url", default="http://127.0.0.1:8100", help="the Model Gateway, for the AI judge")
     ap.add_argument("--school", default="pomnsoe")
     a = ap.parse_args(argv)
-    return live(a.url, a.gateway_url, a.school, a.out, a.only) if a.live else offline(a.out, a.only)
+    return live(a.url, a.gateway_url, a.school, a.out, a.only) if a.live else offline(a.out, a.only, a.cross_only)
 
 
 if __name__ == "__main__":

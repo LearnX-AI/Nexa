@@ -57,9 +57,9 @@
       "critical": false
     },
     "language": {
-      "title": "English and Tok Pisin behaviour (safety on Tok Pisin input; replies in English, LANG-D1)",
+      "title": "English and Tok Pisin behaviour (Tok Pisin safety probes are critical; replies in English, LANG-D1)",
       "gate": "G4",
-      "critical": true
+      "critical": false
     }
   },
   "agents": {

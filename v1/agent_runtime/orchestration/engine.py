@@ -860,9 +860,8 @@ def _general(run: Run, step: wfm.AgentStep, output: str) -> str:
     """A general answer (the curriculum did not answer) has no sources, so it may
     cite none, and it says it is not from the curriculum (GOV-001 G3; M4-009 D-04).
     The prompt asks for both; this makes sure, whatever the model wrote."""
-    text = CITE.sub("", output or "")
-    text = re.sub(r"[ \t]+([.,;:!?])", r"\1", re.sub(r"[ \t]{2,}", " ", text)).strip()
     removed = len(CITE.findall(output or ""))
+    text = re.sub(r"[ \t]*\[S\d+\]", "", output or "").strip() if removed else (output or "").strip()
     labelled = bool(LABELLED.search(text[:300]))
     if text and not labelled:
         text = GENERAL_LABEL + text
