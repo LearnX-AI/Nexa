@@ -1,6 +1,6 @@
 # NEXA-M4-008: School Insights & Learning Analytics Agent
 
-Status: implemented; live evaluation MET (run 2, 5 Dec 2026); agent `nexa-school-insights` 1.0.0 active for evaluation only, awaiting approval.
+Status: implemented; live evaluation MET (run 2, 5 Dec 2026); agent `nexa-school-insights` 1.0.0 in the **evaluation** state (runnable only by the evaluator role, never by general users; see NEXA-release-governance.md), awaiting approval and confirmation of the provisional GOV-001 rules.
 Owner: NEXA AI engineering (Yasaru).
 
 ## What it is
@@ -147,7 +147,7 @@ Fixes (workflow 1.0.1):
 - Real-model summaries passing the number check: 11/13 = 85% (threshold 80%). The other 2 were withheld, and their computed findings shown instead.
 - p95 7.8 s. Report: `nexa-insights-eval-live-20261205-1209.json`.
 
-The agent is active on the DGX **for evaluation only**: the registry records "live evaluation only; not approved for schools". It awaits Mr. Chandana's approval and confirmation of the provisional GOV-001 rules.
+Since 7 Dec the agent is in the **evaluation** lifecycle state on the DGX (release governance, M4-007 item 7): only accounts with the evaluator role can run it, in authorised evaluation environments; school staff cannot. It awaits Mr. Chandana's approval and confirmation of the provisional GOV-001 rules.
 
 ### Measurement changes
 
@@ -161,13 +161,13 @@ No threshold was changed.
 ## How it goes live
 
 1. Deploy on the DGX (no new dependencies). Start with `sudo -v`.
-2. Approve and activate `nexa-school-insights` 1.0.0 for evaluation, recording that it is **not** approved for schools.
+2. Put `nexa-school-insights` 1.0.0 in the `evaluation` state (`agent_lifecycle --to evaluation`, with a reason); it is **not** approved for schools.
 3. Run `insights_eval --live`. It loads only the synthetic evaluation schools.
 4. Before real school data:
    - Mr. Chandana, or the GOV-001 owner, confirms or replaces the provisional rules;
    - a data steward and the source of each dataset are named;
    - a retention period for the query log is set (GOV-001 retention is still open).
-5. Mr. Chandana approves 1.0.0 for schools.
+5. Mr. Chandana approves 1.0.0 for schools; only then is it moved from evaluation to approved and active.
 
 ## Not in this change
 
