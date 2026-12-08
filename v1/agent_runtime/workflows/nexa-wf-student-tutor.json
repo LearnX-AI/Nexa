@@ -2,7 +2,7 @@
   "workflow_version": "nexa.workflow/1.0",
   "id": "nexa-wf-student-tutor",
   "name": "NEXA Student Tutor",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "owner": "NEXA AI engineering (Yasaru)",
   "description": "The Student Tutor Agent's tutoring loop (NEXA-M4-002), for students only. Grounded explanations from the approved curriculum, adaptive re-explanation, practice questions, hints, feedback on the student's answers with misconception checks, and follow-ups on the same topic, using the student's session. Never marks or grades; teacher-only requests are refused; when the curriculum cannot be reached it says so instead of guessing.",
   "pattern": "deterministic",
@@ -128,7 +128,7 @@
       "policy": {"timeout_s": 90, "max_attempts": 2, "backoff_s": 2}
     },
     {
-      "id": "general", "type": "agent", "title": "Not in the curriculum: say so, then a careful general answer",
+      "id": "general", "general": true, "type": "agent", "title": "Not in the curriculum: say so, then a careful general answer",
       "agent": "nexa-student-tutor", "grade": "{{input.grade}}", "max_tokens": 500,
       "prompt": "A Grade {{input.grade}} student asked: {{steps.question.output}}\n\nThe approved curriculum does not cover this. Start by saying so plainly. Then, only if it is a school-learning question you are sure about, give a short general explanation labelled as general knowledge, not from the curriculum; if you are not sure, say you are not sure and suggest asking their teacher. Do not cite any source.",
       "policy": {"timeout_s": 90, "max_attempts": 2, "backoff_s": 2}

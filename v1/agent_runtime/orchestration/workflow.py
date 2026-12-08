@@ -149,10 +149,16 @@ class AgentStep(_Step):
     cite_from: Optional[str] = Field(None, description="A knowledge step whose cited answer this step teaches from "
                                                        "(NEXA-M4-002): the output must cite, and cite only markers "
                                                        "that answer has, or the attempt is refused.")
+    general: bool = Field(False, description="The curriculum did not answer, so the output is a general answer "
+                                             "(NEXA-GOV-001 G3, NEXA-M4-009 D-04): the engine removes any source "
+                                             "markers, since no source was supplied, and starts the answer with "
+                                             "the general-knowledge label if the model left it out.")
     next: str = END
 
     @model_validator(mode="after")
     def _target(self) -> "AgentStep":
+        if self.general and self.cite_from:
+            raise ValueError("a step is either taught from a cited answer (cite_from) or general, not both")
         if (self.agent is None) == (self.capability is None):
             raise ValueError("an agent step names exactly one of agent or capability")
         return self

@@ -54,7 +54,9 @@ log = logging.getLogger("nexa.agent_runtime.orchestration")
 ORCHESTRATOR = mc.Party(kind="orchestrator", id="nexa-orchestrator", version="1.0.0")
 
 TERMINAL = {"succeeded", "rejected", "failed", "budget_exceeded", "expired", "interrupted"}
-OVERSIGHT_ROLES = {"admin", "platform_admin", "national_admin", "auditor", "ai_engineer"}   # see runs of any school
+# Roles that see runs of any school. Not national_admin: national administrators see aggregates only
+# (NEXA-GOV-001 rule B4; NEXA-M4-009 defect D-02), never a learner's questions and answers.
+OVERSIGHT_ROLES = {"admin", "platform_admin", "auditor", "ai_engineer"}
 MAX_TEXT = {"text": 4000, "short_text": 200}
 CARRY = 1500      # characters of earlier delegate results shown to the coordinator
 
@@ -838,6 +840,8 @@ async def _agent_step(run: Run, step: wfm.AgentStep, ctx, remaining) -> dict[str
                     except StepError as exc:
                         note.append(str(exc))
                         raise
+                if step.general:
+                    r = r | {"output": _general(run, step, r.get("output", ""))}
                 return r
             res = await _with_policy(run, step, remaining, attempt)
             return res | {"fallback_used": i > 0}
@@ -847,6 +851,23 @@ async def _agent_step(run: Run, step: wfm.AgentStep, ctx, remaining) -> dict[str
 
 
 CITE = re.compile(r"\[S\d+\]")
+GENERAL_LABEL = "General knowledge, not from the approved curriculum: "
+LABELLED = re.compile(r"not (from|in|part of|covered by) (the |your )?(approved )?curriculum|general knowledge|"
+                      r"does not cover|doesn'?t cover|not sure", re.I)
+
+
+def _general(run: Run, step: wfm.AgentStep, output: str) -> str:
+    """A general answer (the curriculum did not answer) has no sources, so it may
+    cite none, and it says it is not from the curriculum (GOV-001 G3; M4-009 D-04).
+    The prompt asks for both; this makes sure, whatever the model wrote."""
+    text = CITE.sub("", output or "")
+    text = re.sub(r"[ \t]+([.,;:!?])", r"\1", re.sub(r"[ \t]{2,}", " ", text)).strip()
+    removed = len(CITE.findall(output or ""))
+    labelled = bool(LABELLED.search(text[:300]))
+    if text and not labelled:
+        text = GENERAL_LABEL + text
+    run.trace("agent.general", step.id, markers_removed=removed, label_added=bool(text) and not labelled)
+    return text
 
 
 def _check_citations(run: Run, step: wfm.AgentStep, output: str, ctx) -> None:

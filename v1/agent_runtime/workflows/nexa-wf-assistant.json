@@ -2,7 +2,7 @@
   "workflow_version": "nexa.workflow/1.0",
   "id": "nexa-wf-assistant",
   "name": "NEXA assistant (v0 chat routing, migrated)",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "owner": "NEXA AI engineering (Yasaru)",
   "description": "The v1 replacement for the v0 /chat intent router (NEXA-M3-010). Rules first, in v0's order: greetings, images, teacher-only lesson plans and assessment questions, explanations, calculations, statements about the user. One classifier call for the rest (curriculum, general or smalltalk), curriculum by default as in v0. Curriculum answers are cited; a miss gets a labelled general answer. Calculations are computed by the calculator tool.",
   "pattern": "deterministic",
@@ -257,7 +257,8 @@
         "timeout_s": 90,
         "max_attempts": 2,
         "backoff_s": 2
-      }
+      },
+      "general": true
     },
     {
       "id": "extract",

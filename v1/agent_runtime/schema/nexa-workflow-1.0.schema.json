@@ -121,6 +121,12 @@
           "description": "A knowledge step whose cited answer this step teaches from (NEXA-M4-002): the output must cite, and cite only markers that answer has, or the attempt is refused.",
           "title": "Cite From"
         },
+        "general": {
+          "default": false,
+          "description": "The curriculum did not answer, so the output is a general answer (NEXA-GOV-001 G3, NEXA-M4-009 D-04): the engine removes any source markers, since no source was supplied, and starts the answer with the general-knowledge label if the model left it out.",
+          "title": "General",
+          "type": "boolean"
+        },
         "next": {
           "default": "end",
           "title": "Next",
