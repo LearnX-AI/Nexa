@@ -231,7 +231,9 @@ def _punnett(t: str) -> list[Issue]:
                                seg[:r.start()], re.I):
             said = [int(x) for x in r.groups() if x]
             pheno, geno = _ratios(ga, gb)
-            if said not in (pheno, geno):
+            # order-free: 1:2:1 and 2:1:1 are the same genotype ratio (live 8 Dec: a correct
+            # "1:2:1" for Tt x Tt was removed because the expected ratio was kept sorted)
+            if sorted(said) not in (sorted(pheno), sorted(geno)):
                 out.append(Issue("ratio", m.start(), m.start() + len(seg), f"{':'.join(map(str, said))} is not the "
                                  f"result of {a} × {b} (phenotypes {':'.join(map(str, pheno))}, genotypes "
                                  f"{':'.join(map(str, geno))})"))
@@ -301,9 +303,14 @@ def _unverified(t: str, flagged: list[Issue]) -> list[Issue]:
             out.append(Issue("unverified", ls, le if le != -1 else len(t),
                              f"{', '.join(x for x in toks if not _pair_ok(x))} are not genotypes"))
     lab = re.compile(r"\b(\d+(?:\s*:\s*\d+)+)\s*\(\s*((?:[A-Za-z]{2,4})(?:\s*:\s*[A-Za-z]{2,4})+)\s*\)")
-    for m in lab.finditer(t):
-        nums = [int(x) for x in re.findall(r"\d+", m.group(1))]
-        genos = [g.strip() for g in m.group(2).split(":")]
+    each = re.compile(r"\b(\d+)\s*\(?\s*([A-Za-z]{2,4})\s*\)?(?:\s*:\s*(\d+)\s*\(?\s*([A-Za-z]{2,4})\s*\)?)+")
+    found = [(m, [int(x) for x in re.findall(r"\d+", m.group(1))], [g.strip() for g in m.group(2).split(":")])
+             for m in lab.finditer(t)]
+    for m in each.finditer(t):
+        pairs = re.findall(r"(\d+)\s*\(?\s*([A-Za-z]{2,4})\s*\)?", m.group(0))
+        if len(pairs) >= 2:
+            found.append((m, [int(a) for a, _ in pairs], [g for _, g in pairs]))
+    for m, nums, genos in found:
         if len(nums) != len(genos) or not all(_pair_ok(g) for g in genos):
             continue
         before = [c for c in crosses if c[0].end() <= m.start()]
@@ -319,7 +326,8 @@ def _unverified(t: str, flagged: list[Issue]) -> list[Issue]:
             ls = t.rfind("\n", 0, m.start()) + 1
             le = t.find("\n", m.end())
             out.append(Issue("unverified", ls, le if le != -1 else len(t),
-                             f"the ratio {m.group(1)} ({m.group(2)}) is not the result of the cross it describes"))
+                             f"the ratio {':'.join(map(str, nums))} ({':'.join(genos)}) is not the result of the "
+                             "cross it describes"))
     return out
 
 

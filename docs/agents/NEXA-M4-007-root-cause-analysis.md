@@ -107,3 +107,15 @@ Catching each new form one by one does not end, so the checks now **fail closed 
 - a list of offspring "genotypes" must be genotypes.
 
 Anything else is removed, and the answer says so. A correct square shown without the cross it belongs to is also removed, because NEXA cannot tell which cross it is for. This is a deliberate trade: completeness for accuracy. All three live texts are test cases, with correct controls.
+
+## Review of the 8 Dec accuracy pack (run 20261208-0039)
+
+9 of 14 diagrams were delivered, and none had a scientific error. Delivery varies between runs (8, 10 and 9 in the last three) because the AI designs each diagram afresh and a draft that fails a check is refused.
+
+The review found **a fault in the science check itself: it removed correct science.** A correct "1 : 2 : 1" genotype ratio for Tt × Tt was removed from two answers, because the expected ratio was compared in sorted order (2 : 1 : 1). Ratios are now compared order-free. It also found one more summary error in a new form: a test cross given "1 (TT) : 2 (Tt) : 1 (tt)". Ratios written with each number labelled are now verified against the cross as well.
+
+Re-checking the summaries of all three packs with the corrected checks:
+- every summary error found by review is caught;
+- no correct summary is changed.
+
+Both live texts are test cases, the correct 1 : 2 : 1 among them.
