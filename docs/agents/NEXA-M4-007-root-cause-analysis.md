@@ -119,3 +119,27 @@ Re-checking the summaries of all three packs with the corrected checks:
 - no correct summary is changed.
 
 Both live texts are test cases, the correct 1 : 2 : 1 among them.
+
+## Review of the final 8 Dec accuracy pack (run 20261208-0637, release 3d2f78f)
+
+10 of 14 diagrams were delivered (the most so far; the last four runs gave 8, 10, 9 and 10). **All 10 are scientifically correct** on manual review. The one the automatic check marked "WRONG", the strong and weak acids table, is correct: it says "fully dissociates" where the benchmark expects the word "ionise". 4 were refused, with nothing shown.
+
+The fix for the 1 : 2 : 1 bug held: no correct ratio was removed. But the review found **five errors in AI summaries that the checks missed**, in three new forms:
+- **the original acid/base error**, written so that the list did not name its subject: "A strong acid … Examples include HCl, H₂SO₄, and NaOH" (and NH₃ as a weak acid). The subject was in the sentence before;
+- **offspring genotypes a cross cannot give**: "the possible genotypes of the offspring are TT, Tt and tt" for the test cross Tt × tt;
+- **a two-number ratio labelled with three genotypes**: "3 : 1 (TT : Tt : tt)" (twice).
+
+All three forms are now checked:
+- an "Examples …" list takes its subject from the sentence before, when that sentence is about acids only or bases only;
+- a list of offspring genotypes must be the offspring of the cross named before it (for "F2", the F1 self-cross);
+- a ratio labelled with a different number of genotypes is removed.
+
+Re-checking the five live packs found all five errors caught, and no new removals in the earlier packs. The live texts are test cases, alongside correct controls.
+
+The summaries also hold errors that no deterministic check can catch, and teachers should judge them:
+- a plant-height flow diagram whose F2 line speaks of "round and wrinkly seeds";
+- a dihybrid "steps" list that gives the parents as homozygous, although the cross asked for is between heterozygotes;
+- a misconception that "the scanner does not move the patient" (the curriculum defines pitch by the patient's movement);
+- a worked example of a transverse wave travelling through air.
+
+This is why the review pack labels the AI summary "not curriculum text", and why a teacher must sign off the genetics and acids items.

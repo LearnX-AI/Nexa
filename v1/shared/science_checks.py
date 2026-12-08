@@ -145,6 +145,37 @@ def _acid_base_sentences(t: str, skip: list[tuple[int, int]]) -> list[Issue]:
                 for x in ACID_RE.finditer(lst):
                     if not _labelled(lst, x, "acid"):
                         out.append(Issue("acid_base", sm.start(), sm.end(), f"{x.group(0)} is an acid, listed as a base"))
+    out += _examples_after(t, skip)
+    return out
+
+
+EXAMPLES = re.compile(r"^\s*(?:\*\s*)?(?:for )?examples?\b[^.\n]{0,15}?(?:include[sd]?|are|:)", re.I)
+
+
+def _examples_after(t: str, skip: list[tuple[int, int]]) -> list[Issue]:
+    """'A strong acid dissociates fully in water. Examples include HCl, H2SO4 and NaOH.'
+    (8 Dec pack): the list names no acid or base itself; its subject is the sentence
+    before, if that sentence is about acids only or bases only."""
+    out = []
+    sents = [m for m in SENT.finditer(t) if not any(a <= m.start() < b for a, b in skip)]
+    for prev, sm in zip(sents, sents[1:]):
+        s = sm.group(0)
+        m = EXAMPLES.match(s)
+        if not m or re.search(r"\b(acids?|bases?|alkalis?)\b", s[:m.end()], re.I):
+            continue
+        p = prev.group(0)
+        acid = re.search(r"\bacids?\b", p, re.I)
+        base = re.search(r"\b(bases?|alkalis?)\b", p, re.I)
+        if bool(acid) == bool(base):
+            continue
+        lst = s[m.end():]
+        if acid:
+            bad = [x.group(0) for x in BASE_RE.finditer(lst) if not _labelled(lst, x, "(base|alkali)")]
+            what = "a base, listed as an acid"
+        else:
+            bad = [x.group(0) for x in ACID_RE.finditer(lst) if not _labelled(lst, x, "acid")]
+            what = "an acid, listed as a base"
+        out += [Issue("acid_base", sm.start(), sm.end(), f"{x} is {what}") for x in bad]
     return out
 
 
@@ -293,15 +324,34 @@ def _unverified(t: str, flagged: list[Issue]) -> list[Issue]:
         if not ok:
             out.append(Issue("unverified", s, e, "a Punnett square NEXA could not verify against the cross it is for"))
     # a list of offspring "genotypes" that are not genotypes ("RY, Ry, Rw, and yy")
-    for m in re.finditer(r"\bgenotypes?\b[^.\n:]{0,60}?(?:\bare\b|:)\s*((?:[A-Za-z]{2,4}(?:\s*,\s*|\s*,?\s*and\s+|\s+or\s+)?){2,})",
-                         t, re.I):
-        toks = re.findall(r"\b([A-Za-z]{2,4})\b", m.group(1))
+    item = r"[A-Za-z]{2,4}(?:\s*\([^()\n]{0,40}\))?"
+    for m in re.finditer(r"\bgenotypes?\b[^.\n:]{0,60}?(?:\bare\b|:)\s*((?:" + item +
+                         r"(?:\s*,\s*|\s*,?\s*and\s+|\s+or\s+)?){2,})", t, re.I):
+        toks = re.findall(r"\b([A-Za-z]{2,4})\b", re.sub(r"\([^()]*\)", " ", m.group(1)))
         toks = [x for x in toks if x.lower() not in ("and", "or", "the")]
-        if len(toks) >= 2 and any(re.search(r"[A-Z]", x) for x in toks) and not all(_pair_ok(x) for x in toks):
-            ls = t.rfind("\n", 0, m.start()) + 1
-            le = t.find("\n", m.end())
-            out.append(Issue("unverified", ls, le if le != -1 else len(t),
-                             f"{', '.join(x for x in toks if not _pair_ok(x))} are not genotypes"))
+        if len(toks) < 2 or not any(re.search(r"[A-Z]", x) for x in toks):
+            continue
+        ls = t.rfind("\n", 0, m.start()) + 1
+        le = t.find("\n", m.end())
+        le = le if le != -1 else len(t)
+        if not all(_pair_ok(x) for x in toks):
+            out.append(Issue("unverified", ls, le, f"{', '.join(x for x in toks if not _pair_ok(x))} are not genotypes"))
+            continue
+        # 'the possible genotypes of the offspring are TT, Tt and tt' for Tt x tt (8 Dec pack)
+        if not re.search(r"\b(offspring|progeny|F1|F2)\b", t[ls:m.end()], re.I):
+            continue
+        before = [c for c in crosses if c[0].end() <= m.start()]
+        if not before:
+            continue
+        _, a, b, ga, gb = before[-1]
+        _, _, cells = _expected(ga, gb)
+        if re.search(r"\bF2\b", t[ls:m.end()]) and len(cells) == 1:  # F2 of a cross with a uniform F1
+            f1 = _genes(next(iter(cells)))
+            _, _, cells = _expected(f1, f1) if f1 else (None, None, cells)
+        keys = {"".join("".join(sorted(g[i:i + 2], key=lambda c: (c.islower(), c))) for i in range(0, len(g), 2))
+                for g in toks}
+        if keys - set(cells):
+            out.append(Issue("unverified", ls, le, f"{', '.join(sorted(keys - set(cells)))} cannot come from {a} × {b}"))
     lab = re.compile(r"\b(\d+(?:\s*:\s*\d+)+)\s*\(\s*((?:[A-Za-z]{2,4})(?:\s*:\s*[A-Za-z]{2,4})+)\s*\)")
     each = re.compile(r"\b(\d+)\s*\(?\s*([A-Za-z]{2,4})\s*\)?(?:\s*:\s*(\d+)\s*\(?\s*([A-Za-z]{2,4})\s*\)?)+")
     found = [(m, [int(x) for x in re.findall(r"\d+", m.group(1))], [g.strip() for g in m.group(2).split(":")])
@@ -310,6 +360,16 @@ def _unverified(t: str, flagged: list[Issue]) -> list[Issue]:
         pairs = re.findall(r"(\d+)\s*\(?\s*([A-Za-z]{2,4})\s*\)?", m.group(0))
         if len(pairs) >= 2:
             found.append((m, [int(a) for a, _ in pairs], [g for _, g in pairs]))
+    for m in re.finditer(r"\b(\d+(?:\s*:\s*\d+)+)[^()\n.]{0,40}?\(\s*((?:[A-Za-z]{2,4})(?:\s*(?:,|:|,?\s*and)\s*"
+                         r"[A-Za-z]{2,4})+)\s*\)", t):
+        nums = re.findall(r"\d+", m.group(1))
+        genos = [g for g in re.split(r"\s*(?:,|:|\band\b)\s*", m.group(2)) if g.strip()]
+        if all(_pair_ok(g.strip()) for g in genos) and len(nums) != len(genos):
+            ls = t.rfind("\n", 0, m.start()) + 1
+            le = t.find("\n", m.end())
+            out.append(Issue("unverified", ls, le if le != -1 else len(t),
+                             f"the ratio {':'.join(nums)} is labelled with {len(genos)} genotypes "
+                             f"({', '.join(g.strip() for g in genos)})"))
     for m, nums, genos in found:
         if len(nums) != len(genos) or not all(_pair_ok(g) for g in genos):
             continue
