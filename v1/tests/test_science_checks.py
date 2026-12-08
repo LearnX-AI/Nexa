@@ -221,3 +221,39 @@ def test_test_cross_given_the_monohybrid_ratio_is_removed():
             "The expected genotypic ratio is 1 (TT):2 (Tt):1 (tt), and the phenotypic ratio is 3:1 in favor of tallness.")
     issues = sc.check(text)
     assert issues and "1 (TT):2 (Tt):1 (tt)" not in sc.remove(text, issues)
+
+
+# Live 8 Dec (run 20261208-0637): three forms the checks did not read.
+@pytest.mark.parametrize("text,why", [
+    # the original acid/base error, with the subject in the sentence before the list
+    ("* A strong acid is one that dissociates fully in water, meaning every acid molecule splits into ions. "
+     "Examples include HCl, H₂SO₄, and NaOH.", "NaOH is a base"),
+    ("* A weak acid is one that only partially dissociates in water, with most molecules staying together as the "
+     "parent compound. Examples include CH₃COOH, H₂CO₃, and NH₃.", "NH3 is a base"),
+    # offspring genotypes a test cross cannot give
+    ("For a test cross of a heterozygous tall pea plant (Tt) with a short pea plant (tt), we use a Punnett square.\n\n"
+     "In this example, the possible genotypes of the offspring are TT (homozygous dominant), Tt (heterozygous), "
+     "and tt (homozygous recessive).", "TT cannot come from Tt × tt"),
+    # a two-number ratio labelled with three genotypes
+    ("For Tt x Tt:\nThe possible genotypes of the offspring are: TT, Tt, and tt.\nThe phenotypic ratio is 3:1 (TT:Tt:tt).",
+     "labelled with 3 genotypes"),
+    ("Self-crossing Tt x Tt gives TT, Tt and tt.\nThe resulting F2 generation will have a 3:1 ratio of phenotypes "
+     "(TT, Tt, and tt).", "labelled with 3 genotypes"),
+])
+def test_pack_six_errors_are_caught(text, why):
+    issues = sc.check(text)
+    assert any(why in i.why for i in issues), issues
+    assert len(sc.remove(text, issues)) < len(text)
+
+
+@pytest.mark.parametrize("text", [
+    "Strong acids dissociate fully in water. Examples include HCl, H₂SO₄ and HNO₃.",
+    "Strong bases dissociate fully in water. Examples include NaOH and KOH.",
+    "Strong and weak acids and bases differ in dissociation. Examples include HCl and NaOH.",
+    "For Tt × Tt, the possible genotypes of the offspring are TT, Tt and tt.",
+    "For a test cross Tt × tt, the possible genotypes of the offspring are Tt (tall) and tt (short).",
+    "Cross TT × tt to give the F1. The F2 genotypes are TT, Tt and tt.",
+    "For Tt × Tt the phenotypic ratio is 3:1 (tall:short) and the genotypic ratio 1:2:1 (TT:Tt:tt).",
+])
+def test_pack_six_controls_pass(text):
+    assert sc.check(text) == []
