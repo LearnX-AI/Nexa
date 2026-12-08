@@ -203,3 +203,21 @@ def test_a_square_without_a_named_cross_is_not_shown():
 ])
 def test_verifiable_genetics_stays(text):
     assert sc.check(text) == []
+
+
+# Live 8 Dec (run 20261208-0039): a correct 1:2:1 was removed (the expected ratio was compared in
+# sorted order), and "1 (TT):2 (Tt):1 (tt)" for a test cross was a form the checks did not read.
+@pytest.mark.parametrize("text", [
+    "Tt × Tt gives a 1:2:1 ratio of TT, Tt and tt.",
+    "For Tt × Tt the genotypic ratio is 1 (TT):2 (Tt):1 (tt).",
+    "For Tt × Tt the result is 1 TT : 2 Tt : 1 tt.",
+])
+def test_correct_one_two_one_is_kept(text):
+    assert sc.check(text) == []
+
+
+def test_test_cross_given_the_monohybrid_ratio_is_removed():
+    text = ("1. Determine the genotype of each parent (Tt and tt).\n\n**Worked Examples:**\n"
+            "The expected genotypic ratio is 1 (TT):2 (Tt):1 (tt), and the phenotypic ratio is 3:1 in favor of tallness.")
+    issues = sc.check(text)
+    assert issues and "1 (TT):2 (Tt):1 (tt)" not in sc.remove(text, issues)
