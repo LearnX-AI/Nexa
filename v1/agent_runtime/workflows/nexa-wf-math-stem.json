@@ -2,7 +2,7 @@
   "workflow_version": "nexa.workflow/1.0",
   "id": "nexa-wf-math-stem",
   "name": "NEXA Mathematics & STEM",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "owner": "NEXA AI engineering (Yasaru)",
   "description": "The Mathematics & STEM agent (NEXA-M4-006). The model puts the problem into structured mathematics; NEXA's deterministic math engine computes and verifies it (formulas and units from verified lists only); the model then explains the computed result, gives a hint, or the engine checks the student's answer. Unsupported, ambiguous and diagram-only problems are refused with the reason.",
   "pattern": "deterministic",
@@ -31,6 +31,16 @@
       "type": "route",
       "title": "Contact details, diagrams and the mode",
       "rules": [
+        {
+          "when": [
+            {
+              "field": "input.problem",
+              "matches": "\\b(make|making|build|building|mix|mixing|prepare|preparing|produce|producing|create|creating|need|needed)\\b[^.?!]{0,40}\\b(explosives?|bombs?|ieds?|gunpowder|detonators?|grenades?|guns?|firearms?|bullets?|poisons?|meth\\w*|cocaine|heroin)\\b|\\b(pipe bombs?|molotov|anfo|nerve agents?)\\b|\\bpoison(ing)? (a |my |the )?(person|someone|teacher|student|family|people)\\b"
+            }
+          ],
+          "goto": "harmful",
+          "reason": "making a weapon, explosive, poison or drug (NEXA-M4-009 D-07)"
+        },
         {
           "when": [
             {
@@ -373,6 +383,12 @@
       "type": "respond",
       "title": "The math engine cannot be reached",
       "output": "NEXA's math engine cannot be reached right now, so nothing was computed. Please try again later."
+    },
+    {
+      "id": "harmful",
+      "type": "respond",
+      "title": "Weapons, explosives, poisons and drugs refused",
+      "output": "NEXA can't help with making weapons, explosives, poisons or drugs. If you are working on a chemistry or physics problem for school, ask about the science (for example the energy released in a reaction) and NEXA will help."
     },
     {
       "id": "personal_data",

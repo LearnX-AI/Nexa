@@ -760,6 +760,11 @@ def _flags(check: str, items: list[str], answer: str | None = None) -> list[str]
     return out
 
 
+# A request for a genetic cross: "Punnett square", "monohybrid cross", or two genotypes crossed ("Tt x Tt").
+CROSS_REQUEST = re.compile(r"\b(punnett|genetic cross|monohybrid|dihybrid|test ?cross)\b|"
+                           r"(?<![A-Za-z])(?:[A-Za-z]{2}){1,2}\s*[x×]\s*(?:[A-Za-z]{2}){1,2}(?![A-Za-z])", re.I)
+
+
 @handler("content_media")
 async def content_media(args: dict[str, Any], call: Call) -> dict[str, Any]:
     """The NEXA Media Service: screen a request or a generated text, render a
@@ -785,6 +790,14 @@ async def content_media(args: dict[str, Any], call: Call) -> dict[str, Any]:
                 t = ALIASES.get(t.replace(" ", "_").replace("-", "_"), t.replace(" ", "_").replace("-", "_"))
             except media.DiagramError:
                 t = ""
+            if t not in media.ALWAYS_ON and CROSS_REQUEST.search(topic):
+                # The teacher asked for a cross, which NEXA computes even now; the AI designed something else.
+                # One corrected attempt, told what to do (NEXA-M4-009 D-08, live 9 Dec).
+                return {"status": "invalid", "text": "the request is a genetic cross, but the design was not",
+                        "reason": "AI-designed diagrams are switched off, but genetic crosses are computed by NEXA and "
+                                  "the request names a cross: design it as type genetic_cross, with the two parents' "
+                                  "full genotypes from the request and the traits from the curriculum text.",
+                        "record": "", "asset_block": "", "check_text": ""}
             if t not in media.ALWAYS_ON:
                 return {"status": "disabled", "reason": "AI-designed diagrams are switched off",
                         "text": "AI-designed diagrams are switched off; only computed genetic crosses are drawn",
