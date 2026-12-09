@@ -89,7 +89,9 @@ def main(argv=None) -> int:
         info = c.get(f"/v1/registry/agents/{aid}", headers=teacher).json()
         states = {d["version"]: d["state"] for d in info.get("version_detail", [])}
         man = c.get(f"/v1/registry/agents/{aid}/versions/{v}", headers=teacher).json().get("manifest", {})
-        ok = states.get(v) in ("draft", "review", "approved", "active") and \
+        # Every lifecycle state counts as registered, including evaluation and suspended (release
+        # governance, M4-007 item 7): this checks the agent is held under the policy, not that it is live.
+        ok = states.get(v) in ("draft", "review", "evaluation", "approved", "active", "suspended") and \
             (man.get("pedagogy") or {}).get("version") == m.pedagogy.version
         check(f"{aid} {v} registered under the policy", ok,
               f"{states.get(v)}; current {info.get('version')}; pedagogy {(man.get('pedagogy') or {}).get('profile')}")
