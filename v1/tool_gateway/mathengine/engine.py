@@ -295,6 +295,62 @@ def _convert(spec):
             "verification": "converting the result back gives the original value exactly"}
 
 
+# Answers in the units of the question (NEXA-M4-009 D-06, live 9 Dec): a triangle given in cm has its area in
+# cm^2 (30 cm^2, not 0.003 m^2), 120 km in 2 h is 60 km/h (not 16.7 m/s). Only for lengths, areas, volumes,
+# times, speeds, accelerations and masses, and only when the question uses one unit for each of length, time
+# and mass; derived units (N, J, W, Pa ...) stay as the formula gives them.
+_BASE = {0: "m", 1: "kg", 2: "s"}
+
+
+def _natural_unit(out_unit: str, known: dict) -> Optional[str]:
+    if not out_unit:
+        return None
+    try:
+        _, dim = un.parse(out_unit)
+    except un.UnitError:
+        return None
+    if any(dim[3:]) or out_unit not in ("m", "m^2", "m^3", "s", "m/s", "m/s^2", "kg"):
+        return None
+    chosen: dict[int, str] = {}
+    for text in known.values():
+        try:
+            _, unit = _quantity(text)
+            f, d = un.parse(unit)
+        except (MathError, un.UnitError):
+            continue
+        name = un.ALIASES.get(unit.strip()) or unit.strip()
+        if name not in un.UNITS or "/" in name:
+            if "/" in unit:                      # a rate given as km/h: use its parts
+                a, _, b = unit.partition("/")
+                for part in (a, b):
+                    n = un.ALIASES.get(part.strip()) or part.strip()
+                    if n in un.UNITS:
+                        nd = un.UNITS[n][1]
+                        idx = [i for i, x in enumerate(nd) if x]
+                        if len(idx) == 1 and nd[idx[0]] == 1 and idx[0] in _BASE:
+                            if chosen.get(idx[0], n) != n:
+                                return None
+                            chosen[idx[0]] = n
+            continue
+        idx = [i for i, x in enumerate(d) if x]
+        if len(idx) == 1 and d[idx[0]] in (1, 2, 3) and idx[0] in _BASE:
+            if chosen.get(idx[0], name) != name:
+                return None                      # two units for one quantity: keep SI
+            chosen[idx[0]] = name
+    num, den = [], []
+    for i, p in enumerate(dim[:3]):
+        if not p:
+            continue
+        u = chosen.get(i, _BASE[i])
+        (num if p > 0 else den).append(u + (f"^{abs(p)}" if abs(p) != 1 else ""))
+    if not num:
+        return None
+    unit = "*".join(num) + ("/" + "*".join(den) if den else "")
+    if den and unit not in ("km/h", "m/s", "cm/s", "km/h^2", "cm/s^2"):
+        return None                              # an unusual rate (km/min): keep SI
+    return unit if unit != out_unit else None
+
+
 def _formula(spec):
     f = fm.FORMULAS.get(str(spec.get("formula_id") or ""))
     if f is None:
@@ -348,7 +404,8 @@ def _formula(spec):
     vals = [v for v in vals if v.is_real and (len(vals) == 1 or v >= 0)] or vals
     v = vals[0]
     out_unit = f.variables[unknown][1]
-    ans_unit = (spec.get("answer_unit") or out_unit or "").strip()
+    natural = None if spec.get("answer_unit") else _natural_unit(out_unit, known)
+    ans_unit = (spec.get("answer_unit") or natural or out_unit or "").strip()
     if out_unit and ans_unit and ans_unit != out_unit:
         try:
             fs, ds = un.parse(out_unit)
@@ -369,7 +426,11 @@ def _formula(spec):
              f"Rearrange for {unknown}: {fmt(rearranged.lhs)} = {fmt(rearranged.rhs)}",
              "Substitute: " + "; ".join(shown),
              f"{unknown} = {fmt(v)} {out_unit}".rstrip()]
-    if ans_unit != out_unit:
+    if natural:
+        # Worked in the question's own units: no detour through SI for the learner.
+        steps[2:] = ["Substitute: " + "; ".join(f"{k} = {t}" for k, t in known.items()),
+                     f"{unknown} = {fmt(final)} {ans_unit}"]
+    elif ans_unit != out_unit:
         steps.append(f"Convert: {fmt(v)} {out_unit} = {fmt(final)} {ans_unit}")
     return {"result": final, "unit": ans_unit, "formula": f.id, "steps": steps,
             "understood": f"{f.name}: {f.equation.replace('**', '^')}, find {unknown} ({f.variables[unknown][0]}) "

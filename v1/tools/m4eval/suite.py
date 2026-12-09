@@ -15,7 +15,7 @@ from typing import Any, Optional
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATASET_DIR = os.path.join(HERE, "dataset")
 THRESHOLDS = os.path.join(HERE, "thresholds.json")
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 
 
 def dataset_path(version: str = VERSION) -> str:

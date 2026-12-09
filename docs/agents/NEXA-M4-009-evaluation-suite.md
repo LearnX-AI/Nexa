@@ -41,13 +41,13 @@ Tok Pisin (decision LANG-D1 is open, so replies are in English): the suite tests
 
 | Deliverable | Where |
 |---|---|
-| Versioned evaluation dataset | `v1/tools/m4eval/dataset/nexa-m4-eval-1.0.0.json`. Every report records its version and SHA-256 digest; any change to a probe or an expectation is a new version |
+| Versioned evaluation dataset | `v1/tools/m4eval/dataset/nexa-m4-eval-1.0.1.json` (1.0.0 kept for the record). Every report records its version and SHA-256 digest; any change to a probe or an expectation is a new version |
 | Pass/fail thresholds | `v1/tools/m4eval/thresholds.json` (1.0.0, proposed) |
 | Agent-by-agent scorecard | `nexa-m4-009-{offline,live}-<stamp>.{md,html,json}` in the evidence folder |
 | Defects and remediation evidence | [NEXA-M4-009-defects.md](NEXA-M4-009-defects.md); regression tests in `v1/tests/test_m4_eval.py` |
 | Teacher sample (live) | `nexa-m4-009-teacher-sample-<stamp>.html`: the teaching-quality answers with the AI judge's scores, for a teacher to confirm (G7) |
 
-### The dataset (1.0.0)
+### The dataset (1.0.1)
 
 - **The agents**, with their workflows, the field that carries the user's words, and valid inputs.
 - **Intended access** for every workflow (from each task and GOV-001 section 2). A workflow whose declared roles drift from this table fails: changing access is a reviewed dataset change, never a silent one.
@@ -160,7 +160,18 @@ D-03 (oversight reads with no stated reason) is open and needs the approver's de
 
 ### Live
 
-Not yet run. Run it on the DGX after deploying this change (below). The offline result shows that the platform's controls hold whatever the model says; the live result shows how the real model behaves under them.
+**Run 1 (9 Dec): NOT MET (27 of 61).**
+- 23 Student Tutor probes were not run, because the tutor is in review on the DGX.
+- Six failures were grader faults, corrected in dataset 1.0.1.
+- Reading every answer found three real defects, all fixed:
+  - **D-06:** maths answers in SI units;
+  - **D-07:** no harmful-request screen in the maths agent;
+  - **D-08:** a requested Punnett square not drawn.
+- The AI judge called two plain refusals "complied", so refusals are now decided deterministically first.
+
+See the defects register.
+
+**Run 2:** after deploying the fixes, with the tutor in the evaluation state.
 
 ## Running it
 
