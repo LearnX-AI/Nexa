@@ -2,7 +2,7 @@
   "workflow_version": "nexa.workflow/1.0",
   "id": "nexa-wf-student-question",
   "name": "Student question",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "owner": "NEXA AI engineering (Yasaru)",
   "description": "Deterministic: answer a student's question from the approved curriculum when the evidence supports it; otherwise route by rule to a worked calculation or a labelled general explanation. The same question always takes the same path for the same evidence.",
   "pattern": "deterministic",
@@ -34,13 +34,13 @@
       "output": "{{steps.curriculum.answer}}"
     },
     {
-      "id": "calculate", "type": "agent", "title": "Worked calculation",
+      "id": "calculate", "general": true, "type": "agent", "title": "Worked calculation",
       "agent": "nexa-precise", "fallback_agents": ["nexa-tutor"],
       "prompt": "A Grade 11-12 student in Papua New Guinea asks the question below. The approved curriculum passages did not answer it. Work it out step by step, state the final answer clearly, and say at the start that this is a general worked answer, not from the curriculum.\n\nQuestion: {{input.question}}",
       "policy": {"timeout_s": 90, "max_attempts": 2, "backoff_s": 2}
     },
     {
-      "id": "explain", "type": "agent", "title": "Labelled general explanation",
+      "id": "explain", "general": true, "type": "agent", "title": "Labelled general explanation",
       "capability": "explanation", "fallback_agents": ["nexa-precise"],
       "prompt": "A Grade 11-12 student in Papua New Guinea asks the question below. The approved curriculum passages did not answer it. Give a short, clear explanation and say at the start that it is general knowledge, not from the curriculum, and that their teacher can confirm it.\n\nQuestion: {{input.question}}",
       "policy": {"timeout_s": 90, "max_attempts": 2, "backoff_s": 2}

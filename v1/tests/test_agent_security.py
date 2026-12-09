@@ -257,7 +257,9 @@ def test_reviewers_of_another_school_cannot_see_or_decide(monkeypatch):
     assert r["status"] == "waiting_approval"
     run_ = engine.load_run(r["run_id"])
     assert run_.principal.school_id == "pomnsoe"
-    assert not engine.may_view(run_, TEACHER_B) and engine.may_view(run_, TEACHER_A2) and engine.may_view(run_, NATIONAL)
+    assert not engine.may_view(run_, TEACHER_B) and engine.may_view(run_, TEACHER_A2)
+    # GOV-001 B4 (M4-009 D-02): national administrators see aggregates only, never a learner's run.
+    assert not engine.may_view(run_, NATIONAL)
     with pytest.raises(engine.OrchestrationError) as e:
         asyncio.run(engine.decide(r["run_id"], TEACHER_B, "approve"))
     assert e.value.status_code == 403 and "another school" in e.value.detail

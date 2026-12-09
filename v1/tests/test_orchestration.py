@@ -102,7 +102,8 @@ def test_deterministic_grounded_answer_needs_no_agent(monkeypatch, gw):
 def test_deterministic_calculation_path_and_full_trace(monkeypatch, gw):
     knowledge(monkeypatch, status="no_evidence", answer="Not in the curriculum.")
     r = start("nexa-wf-student-question", STUDENT, {"question": "Calculate 15% of 240"})
-    assert r["status"] == "succeeded" and r["output"] == "[nexa-chat-precise] answer"
+    # A general step (M4-009 D-04): the model left out the label, so the engine adds it.
+    assert r["status"] == "succeeded" and r["output"] == engine.GENERAL_LABEL + "[nexa-chat-precise] answer"
     assert path(r) == ["curriculum", "route", "calculate"]
     call = next(t for t in engine.trace_of(r["run_id"]) if t["kind"] == "agent.call")
     d = call["detail"]
@@ -135,7 +136,7 @@ def test_fallback_agent_when_the_first_is_disabled(monkeypatch, gw):
     knowledge(monkeypatch, status="no_evidence")
     registry.REGISTRY.set_enabled("nexa-precise", False, "user:admin", "drill")
     r = start("nexa-wf-student-question", STUDENT, {"question": "Calculate 2 + 2"})
-    assert r["status"] == "succeeded" and r["output"] == "[nexa-chat-default] answer"
+    assert r["status"] == "succeeded" and r["output"] == engine.GENERAL_LABEL + "[nexa-chat-default] answer"
     fb = next(t for t in engine.trace_of(r["run_id"]) if t["kind"] == "agent.fallback")
     assert fb["detail"]["to"] == "nexa-tutor" and "disabled" in fb["detail"]["reason"]
     refused = [t for t in engine.trace_of(r["run_id"]) if t["kind"] == "agent.call" and not t["detail"]["ok"]]
