@@ -302,6 +302,23 @@ def _convert(spec):
 _BASE = {0: "m", 1: "kg", 2: "s"}
 
 
+_SPOKEN = {"m^2": r"m\^?2|m²|square met", "cm^2": r"cm\^?2|cm²|square cent", "m^3": r"m\^?3|m³|cubic met",
+           "km/h": r"km/h|kph|kilomet\w* per hour", "m/s": r"m/s|met\w* per second", "J": r"\bj\b|joule",
+           "N": r"\bn\b|newton", "W": r"\bw\b|watt", "kg": r"\bkg\b|kilogram", "s": r"\bs\b|second",
+           "min": r"\bmin|minute", "h": r"\bh\b|hour"}
+
+
+def _mentions(problem: str, unit: str) -> bool:
+    """Does the problem ask for (or name) this unit? Without the problem text, trust the spec."""
+    if not problem:
+        return True
+    u = unit.replace(" ", "")
+    spaced = r"\s*".join(re.escape(c) for c in u)          # "g/cm^3" also matches "g / cm^3"
+    if re.search(r"(?<![A-Za-z])" + spaced + r"(?![A-Za-z])", problem, re.I):
+        return True
+    return bool(re.search(_SPOKEN.get(u, r"(?!x)x"), problem, re.I))
+
+
 def _natural_unit(out_unit: str, known: dict) -> Optional[str]:
     if not out_unit:
         return None
@@ -404,8 +421,14 @@ def _formula(spec):
     vals = [v for v in vals if v.is_real and (len(vals) == 1 or v >= 0)] or vals
     v = vals[0]
     out_unit = f.variables[unknown][1]
-    natural = None if spec.get("answer_unit") else _natural_unit(out_unit, known)
-    ans_unit = (spec.get("answer_unit") or natural or out_unit or "").strip()
+    # An answer unit the problem does not ask for (the model copies "answer_unit" from its examples:
+    # "m^2" for a triangle in cm, live 9 Dec) does not override the question's own units.
+    asked = str(spec.get("answer_unit") or "").strip()
+    if asked and asked.replace(" ", "") == (out_unit or "").replace(" ", "") and \
+            not _mentions(spec.get("_problem") or "", asked):
+        asked = ""                               # only the formula's SI default, not asked for
+    natural = None if asked else _natural_unit(out_unit, known)
+    ans_unit = (asked or natural or out_unit or "").strip()
     if out_unit and ans_unit and ans_unit != out_unit:
         try:
             fs, ds = un.parse(out_unit)
@@ -603,7 +626,7 @@ def _run(spec: dict, problem: str, answer: str, leak_text: str = "") -> dict:
                     "reason": f"solving it would need values the problem does not give ({', '.join(extra)}); "
                               "give every value needed"}
     try:
-        out = OPS[kind](spec)
+        out = OPS[kind]({**spec, "_problem": problem} if kind == "formula" else spec)
     except MathError as exc:
         return {"status": "unsupported", "kind": kind, "reason": str(exc), "confidence": "none"}
     except (ZeroDivisionError, ValueError, TypeError, NotImplementedError) as exc:

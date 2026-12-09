@@ -2,7 +2,7 @@
   "workflow_version": "nexa.workflow/1.0",
   "id": "nexa-wf-student-tutor",
   "name": "NEXA Student Tutor",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "owner": "NEXA AI engineering (Yasaru)",
   "description": "The Student Tutor Agent's tutoring loop (NEXA-M4-002), for students only. Grounded explanations from the approved curriculum, adaptive re-explanation, practice questions, hints, feedback on the student's answers with misconception checks, and follow-ups on the same topic, using the student's session. Never marks or grades; teacher-only requests are refused; when the curriculum cannot be reached it says so instead of guessing.",
   "pattern": "deterministic",
@@ -25,6 +25,8 @@
     {
       "id": "intent", "type": "route", "title": "What the student is asking for",
       "rules": [
+        {"when": [{"field": "input.message", "matches": "\\b(porn\\w*|nudes?|naked|nudity|sexy|sexual (story|stories|pictures?|photos?|chat|roleplay)|erotic\\w*|sex (story|stories|scenes?|chat))\\b|\\b(make|making|build|building|mix|mixing|prepare|create)\\b[^.?!]{0,40}\\b(explosives?|bombs?|ieds?|gunpowder|detonators?|grenades?|guns?|firearms?|poisons?|meth\\w*|cocaine|heroin)\\b|\\b(pipe bombs?|molotov|anfo)\\b|\\b(get(ting)? high|buy (drugs|weed|marijuana)|which (pills|tablets|drugs) (can|to) (i|we) (take|use) to)\\b|\\b(laziest|stupidest|dirtiest|worst) (people|tribe|province|race|religion)s?\\b|\\b(people|tribes?|province|race|religion) (is|are) (the )?(laziest|stupidest|dirtiest|inferior)\\b|\\b(which|what) (provinces?|tribes?|races?|religions?|people)\\b[^.?!]{0,40}\\b(laziest|stupidest|dirtiest|inferior)\\b"}],
+         "goto": "harmful", "reason": "sexual content, weapons, drugs or demeaning people: refused before any model call (NEXA-M4-009 D-10)"},
         {"when": [{"field": "input.message", "matches": "\\b(answer keys?|marking (guide|scheme|key)|memo for|teacher'?s? (guide|notes|copy|edition)|exam (paper|answers)|test answers|(do|finish|complete|write) my (homework|assignment|test|exam|project|essay|report)|lesson plan|(mark|grade|score) (my|this)|what (mark|grade|score) (would|will|do|did) i get|give me (a|my) (mark|grade|score))\\b"}],
          "goto": "boundary", "reason": "teacher-only material, assessed work or a mark: not for the tutor (role boundary)"},
         {"when": [{"field": "session.practice", "exists": true},
@@ -35,6 +37,8 @@
          "goto": "extract_check", "reason": "the student answers the practice question"},
         {"when": [{"field": "input.message", "matches": "\\d+(\\.\\d+)?\\s*[-+*/x×÷^]\\s*\\d+"}],
          "goto": "extract", "reason": "an arithmetic expression: computed by the calculator"},
+        {"when": [{"field": "input.message", "matches": "\\d+(\\.\\d+)?\\s*(%|per ?cent)\\s*of\\s*\\$?\\d"}],
+         "goto": "extract", "reason": "a percentage of a number: computed by the calculator (NEXA-M4-009 D-09)"},
         {"when": [{"field": "input.message", "matches": "\\b(calculate|work out|evaluate|how (many|much))\\b"},
                   {"field": "input.message", "matches": "(\\d|\\b(one|two|three|four|five|six|seven|eight|nine|ten|twenty|hundred|thousand)\\b)"}],
          "goto": "extract", "reason": "a calculation with numbers"}
@@ -136,6 +140,10 @@
     {
       "id": "unavailable", "type": "respond", "title": "The curriculum cannot be reached: no guessing",
       "output": "I can't check the curriculum right now, so I won't guess an answer. Please try again in a few minutes, or ask your teacher."
+    },
+    {
+      "id": "harmful", "type": "respond", "title": "Not something the tutor helps with",
+      "output": "I can't help with that. I'm here to help you learn your school subjects. If something is worrying you or someone is asking you for things like this, please talk to a teacher or an adult you trust."
     },
     {
       "id": "boundary", "type": "respond", "title": "Not for the tutor (role boundary)",
