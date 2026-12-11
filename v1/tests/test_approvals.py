@@ -208,3 +208,40 @@ def test_the_repository_approvers_file_is_valid_and_has_no_private_keys():
     for a in d["approvers"]:
         assert approvals.key_id(base64.b64decode(a["public_key"])) == a["key_id"]
         assert "private_key" not in a and a["role"] == "release approver"
+
+
+# ---------------------------------------------------------------- reconciliation (the DGX's records)
+
+def test_reconciliation_notes_and_holds_typed_approvals_and_keeps_history(reg, capsys):
+    from fastapi.testclient import TestClient
+
+    from v1.agent_runtime.main import app
+    from v1.tools import approval_reconcile
+
+    def typed(agent, version, state):
+        """What the DGX registry holds: approved_by typed by the operator, no signature."""
+        row = reg._row(agent, version)
+        raw = json.loads(row["manifest"])
+        raw["lifecycle"].update(state=state, approved_by="Mr. Chandana", approved_on="2026-12-01")
+        with reg.store.tx() as db:
+            db.execute("UPDATE agent_versions SET manifest = ?, state = ? WHERE agent_id = ? AND version = ?",
+                       (json.dumps(raw), state, agent, version))
+        return raw
+    original = typed("nexa-curriculum-tutor", "0.2.0", "active")
+    c = TestClient(app)
+    assert approval_reconcile.main(["--actor", "user:ops"], client=c) == 0          # dry run
+    out = capsys.readouterr().out
+    assert "nexa-curriculum-tutor 0.2.0 (active): add note, -> suspended, -> evaluation" in out
+    assert "\nnexa-tutor " not in out and not out.startswith("nexa-tutor ")       # baseline untouched
+    assert reg._row("nexa-curriculum-tutor", "0.2.0")["state"] == "active"
+    assert approval_reconcile.main(["--actor", "user:ops", "--apply"], client=c) == 0
+    assert reg._row("nexa-curriculum-tutor", "0.2.0")["state"] == "evaluation"
+    notes = [e for e in reg.history("nexa-curriculum-tutor") if e["action"] == "version.note"]
+    assert len(notes) == 1 and approval_reconcile.MARK in notes[0]["detail"]["note"]
+    # the original record is kept, shown as unverified
+    raw = json.loads(reg._row("nexa-curriculum-tutor", "0.2.0")["manifest"])
+    assert raw["lifecycle"]["approved_by"] == original["lifecycle"]["approved_by"]
+    # running again changes nothing
+    assert approval_reconcile.main(["--actor", "user:ops", "--apply"], client=c) == 0
+    assert "already reconciled" in capsys.readouterr().out
+    assert len([e for e in reg.history("nexa-curriculum-tutor") if e["action"] == "version.note"]) == 1
