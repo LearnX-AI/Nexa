@@ -11,6 +11,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from v1.agent_runtime import approvals
 from v1.agent_runtime import config as rt_config, gateway_client, presence, registry, tools
 from v1.agent_runtime.main import app as runtime_app
 from v1.agent_runtime.orchestration import engine
@@ -108,7 +109,7 @@ def world(monkeypatch, tmp_path):
     monkeypatch.setattr(rt_config, "GATEWAY_TOKEN", tokens.issue_token("svc:agent-runtime", ["service"], "service", 600))
     registry.reload(":memory:")
     reg = registry.REGISTRY
-    reg.set_state("nexa-curriculum-tutor", "0.2.0", "approved", "user:admin", approved_by="Test approver")
+    approvals.approve_for_tests(reg, "nexa-curriculum-tutor", "0.2.0", "user:admin")
     reg.set_state("nexa-curriculum-tutor", "0.2.0", "active", "user:admin")
     engine.load_workflows()
     yield up

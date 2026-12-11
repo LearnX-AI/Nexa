@@ -148,23 +148,30 @@ def test_invalid_manifests_and_permissions(client):
 
 
 def test_full_lifecycle_promotes_the_new_version(client, ok_gateway):
+    from v1.agent_runtime import approvals
     eng, admin = hdr(["ai_engineer"], "user:engineer"), hdr(["admin"], "user:admin")
     client.post("/v1/registry/agents", json=tutor_raw(), headers=eng)
     url = "/v1/registry/agents/nexa-tutor/versions/1.1.0/state"
     assert client.put(url, json={"state": "review"}, headers=admin).status_code == 200
-    # An engineer cannot approve; nor can the identity that registered it.
-    assert client.put(url, json={"state": "approved", "approved_by": "X"}, headers=eng).status_code == 403
+    sk, kid = approvals.trust_for_tests("Approver Test", "user:approver-test")
+    fp = registry.REGISTRY._row("nexa-tutor", "1.1.0")["fingerprint"]
+    signed = approvals.sign(sk, approvals.statement("nexa-tutor", "1.1.0", fp, kid))
+    # An engineer cannot approve; a typed name is refused; without the signed approval nothing moves.
+    assert client.put(url, json={"state": "approved", "approval": signed}, headers=eng).status_code == 403
+    r = client.put(url, json={"state": "approved", "approved_by": "Mr. Chandana"}, headers=admin)
+    assert r.status_code == 422 and "cannot be typed" in r.json()["detail"]
     r = client.put(url, json={"state": "approved"}, headers=admin)
-    assert r.status_code == 422 and "approved_by" in r.json()["detail"]
+    assert r.status_code == 403 and "signed approval" in r.json()["detail"]
     r = client.put(url, json={"state": "active"}, headers=admin)
     assert r.status_code == 409 and "allowed: approved, draft" in r.json()["detail"]
-    r = client.put(url, json={"state": "approved", "approved_by": "Mr. Chandana"}, headers=admin)
+    r = client.put(url, json={"state": "approved", "approval": signed}, headers=admin)
     assert r.status_code == 200 and r.json()["state"] == "approved"
     before = registry.REGISTRY.versions("nexa-tutor")[1]["fingerprint"]
     assert client.put(url, json={"state": "active"}, headers=admin).status_code == 200
     v = registry.REGISTRY.versions("nexa-tutor")[1]
     assert v["fingerprint"] == before                       # approval changes the state, not the version
-    assert v["approved_by"] == "Mr. Chandana" and v["state_changed_by"] == "user:admin"
+    assert v["approved_by"] == "Approver Test" and v["state_changed_by"] == "user:admin"
+    assert v["approval"]["verified"] and v["approval"]["key_id"] == kid
     assert registry.AGENTS["nexa-tutor"].version == "1.1.0"   # the request path now runs 1.1.0
     assert run("nexa-tutor").x_nexa["agent_version"] == "1.1.0"
     # The old version can still be fetched and pinned.
@@ -173,11 +180,12 @@ def test_full_lifecycle_promotes_the_new_version(client, ok_gateway):
 
 
 def test_four_eyes_the_registrant_cannot_approve():
+    from v1.agent_runtime import approvals
     reg = registry.REGISTRY
     reg.register(tutor_raw(), "user:admin")
     reg.set_state("nexa-tutor", "1.1.0", "review", "user:admin")
     with pytest.raises(registry.RegistryError) as e:
-        reg.set_state("nexa-tutor", "1.1.0", "approved", "user:admin", approved_by="me")
+        approvals.approve_for_tests(reg, "nexa-tutor", "1.1.0", "user:admin")
     assert e.value.status_code == 403
 
 
@@ -291,8 +299,9 @@ def test_a_promoted_version_moves_the_deployment(monkeypatch):
     asyncio.run(presence.beat())
     reg = registry.REGISTRY
     reg.register(tutor_raw(), "user:engineer")
-    for s in ("review", "approved", "active"):
-        reg.set_state("nexa-tutor", "1.1.0", s, "user:admin", approved_by="Mr. Chandana")
+    from v1.agent_runtime import approvals
+    reg.set_state("nexa-tutor", "1.1.0", "review", "user:admin")
+    approvals.approve_for_tests(reg, "nexa-tutor", "1.1.0", "user:admin", state="active")
     asyncio.run(presence.beat())
     assert [d["version"] for d in reg.deployments("nexa-tutor")] == ["1.1.0"]
     acts = [e["action"] for e in reg.history("nexa-tutor")]

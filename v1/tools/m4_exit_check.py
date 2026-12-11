@@ -394,15 +394,20 @@ def live_registry(url: str) -> dict[str, Any]:
             continue
         for v in r.json().get("version_detail", []):
             state, by = v["state"], v.get("approved_by")
-            line = f"{a} {v['version']}: {state}" + (f", approved_by {by}" if by else "")
-            if state in ("active", "approved", "deprecated") and not by:
-                st = FAIL
-                ev.append(line + ": RUNNABLE BY GENERAL USERS WITHOUT AN APPROVAL RECORD")
-            elif state in ("active", "approved", "deprecated"):
-                st = _worst(st, COND)
-                ev.append(line + ": the approver should confirm this approval")
+            appr = v.get("approval") or {}
+            line = f"{a} {v['version']}: {state}"
+            if state in ("active", "approved", "deprecated"):
+                if appr.get("verified"):
+                    ev.append(line + f", signed approval by {appr['person']} ({appr['signed_at']})")
+                elif appr.get("baseline"):
+                    ev.append(line + f": {appr['reason']}")
+                else:
+                    st = FAIL
+                    ev.append(line + ": RUNNABLE BY GENERAL USERS WITHOUT A SIGNED APPROVAL"
+                              + (f" (recorded as approved by '{by}')" if by else ""))
             else:
-                ev.append(line)
+                ev.append(line + (f"; historical record 'approved_by {by}' is not a signed approval" if by
+                                  and not appr.get("verified") else ""))
     return _r(st, ev)
 
 

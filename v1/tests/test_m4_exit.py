@@ -54,17 +54,23 @@ def test_live_registry_flags_an_unapproved_active_version(monkeypatch):
     def handler(request):
         name = request.url.path.rsplit("/", 1)[-1]
         rows = [{"version": "1.0.0", "state": "active" if name == "nexa-math-stem" else "evaluation",
-                 "approved_by": None}]
+                 "approved_by": None, "approval": {"verified": False, "reason": "no approval"}}]
         if name == "nexa-content-media":
-            rows.append({"version": "1.1.0", "state": "active", "approved_by": "Someone"})
+            rows.append({"version": "1.1.0", "state": "active", "approved_by": "Someone",
+                         "approval": {"verified": True, "person": "Someone", "signed_at": "2026-12-12T00:00:00Z"}})
+        if name == "nexa-school-insights":
+            rows.append({"version": "1.1.0", "state": "active", "approved_by": "Typed Name",
+                         "approval": {"verified": False, "reason": "typed"}})
         return httpx.Response(200, json={"version_detail": rows})
     real = httpx.Client
     monkeypatch.setattr(httpx, "Client", lambda *a, **k: real(*a, **{**k, "transport": httpx.MockTransport(handler)}))
     monkeypatch.setenv("NEXA_IDENTITY_SECRET", "x" * 64)
     r = xc.live_registry("http://host")
     assert r["status"] == xc.FAIL
-    assert any("nexa-math-stem 1.0.0: active" in e and "WITHOUT AN APPROVAL" in e for e in r["evidence"])
-    assert any("nexa-content-media 1.1.0: active, approved_by Someone" in e for e in r["evidence"])
+    assert any("nexa-math-stem 1.0.0: active" in e and "WITHOUT A SIGNED APPROVAL" in e for e in r["evidence"])
+    assert any("nexa-school-insights 1.1.0: active" in e and "recorded as approved by 'Typed Name'" in e
+               for e in r["evidence"])
+    assert any("nexa-content-media 1.1.0: active, signed approval by Someone" in e for e in r["evidence"])
 
 
 def test_the_demonstration_runs_and_checks_every_scene(monkeypatch, tmp_path):

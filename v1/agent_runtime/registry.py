@@ -32,18 +32,27 @@ import json
 import os
 import time
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, timezone
 from typing import Any, Optional
 
 from v1.identity.principal import Principal
 from v1.identity.rbac import can
 from v1.observability import audit_event
 
+from . import approvals
 from . import manifest as mf
 from .store import Store
 
 HEARTBEAT_STALE_S = float(os.environ.get("NEXA_AGENT_HEARTBEAT_STALE_S", "120"))
 SEED_ACTOR = "system:manifest-seed"
+# Versions that were runnable before signed approvals existed (the M1 platform baseline, NEXA-M1-010), by exact
+# content. Any other manifest that arrives marked approved or active is registered for review: only a signed
+# approval makes a version runnable (NEXA-M4-010 follow-up).
+PRE_GOVERNANCE_BASELINE = {
+    ("nexa-tutor", "1.0.0", "sha256:ac3ecbb478c0386719f43899f851c76a28e4b8e91d10e750b8de6842741d37de"),
+    ("nexa-precise", "1.0.0", "sha256:251a396bf8437ae31b55bc0ac90f96d1192c7cd1a8166f6f313ef93557dc7a99"),
+}
+NEEDS_APPROVAL = {"approved", "active", "deprecated"}
 
 
 class RegistryError(Exception):
@@ -171,7 +180,65 @@ class Registry:
                 "capabilities": [c.value for c in m.capabilities], "approved_by": m.lifecycle.approved_by,
                 "approved_on": m.lifecycle.approved_on.isoformat() if m.lifecycle.approved_on else None,
                 "sunset_on": m.lifecycle.sunset_on.isoformat() if m.lifecycle.sunset_on else None,
-                "replaced_by": m.lifecycle.replaced_by}
+                "replaced_by": m.lifecycle.replaced_by, "approval": self.approval_status(r)}
+
+    # ------------------------------------------------------------ signed approvals
+
+    def approval_status(self, r) -> dict[str, Any]:
+        """The latest signed decision on this version, verified again now (a revoked key, or a version whose
+        content changed, no longer counts)."""
+        m = self._manifest(r)
+        rows = self.store.query("SELECT * FROM events WHERE agent_id = ? AND version = ? AND action = "
+                                "'version.approval' ORDER BY id DESC LIMIT 1", (r["agent_id"], r["version"]))
+        if rows:
+            ev = rows[0]
+            d = json.loads(ev["detail"])
+            try:
+                rec = approvals.verify(d.get("approval"), agent_id=r["agent_id"], version=r["version"],
+                                       fingerprint=r["fingerprint"], owner=m.identity.owner, submitter=ev["actor"],
+                                       now=datetime.fromtimestamp(ev["ts"], tz=timezone.utc))
+            except approvals.ApprovalError as exc:
+                return {"verified": False, "reason": exc.detail}
+            return {"verified": True, **rec}
+        if (r["agent_id"], r["version"], r["fingerprint"]) in PRE_GOVERNANCE_BASELINE:
+            return {"verified": False, "baseline": True,
+                    "reason": "M1 platform baseline, runnable before signed approvals (NEXA-M1-010)"}
+        if m.lifecycle.approved_by:
+            return {"verified": False, "reason": f"recorded as approved by '{m.lifecycle.approved_by}' without a "
+                                                 "signed approval: not an approval (reconciled 12 Dec 2026)"}
+        return {"verified": False, "reason": "no approval"}
+
+    def record_decision(self, agent_id: str, version: str, approval: Any, actor: str) -> dict[str, Any]:
+        """Record an approver's signed decision (approve or reject) on a version, after verifying it. It
+        changes no state: approving and activating are separate steps that require it."""
+        row = self._row(agent_id, version)
+        if row is None:
+            raise RegistryError(404, f"Unknown agent version: {agent_id} {version}")
+        try:
+            rec = approvals.verify(approval, agent_id=agent_id, version=version, fingerprint=row["fingerprint"],
+                                   owner=self._manifest(row).identity.owner, submitter=actor)
+        except approvals.ApprovalError as exc:
+            audit_event(action=f"agent.registry.approval:{agent_id}", decision="deny", principal=actor,
+                        version=version, reason=exc.detail)
+            raise RegistryError(exc.status_code, exc.detail) from None
+        with self.store.tx() as db:
+            Store.event(db, actor, "version.approval", agent_id, version, decision=rec["decision"],
+                        approver=rec["person"], approver_key=rec["key_id"], signed_at=rec["signed_at"],
+                        note=rec["note"], approval=approval)
+        audit_event(action=f"agent.registry.approval:{agent_id}", decision="allow", principal=actor,
+                    version=version, approver=rec["person"], outcome=rec["decision"])
+        return {"agent_id": agent_id, "version": version, **rec}
+
+    def note(self, agent_id: str, version: str, actor: str, note: str) -> dict[str, Any]:
+        """Append a reconciliation note to a version's history. Nothing is changed or removed."""
+        if self._row(agent_id, version) is None:
+            raise RegistryError(404, f"Unknown agent version: {agent_id} {version}")
+        if not (note or "").strip():
+            raise RegistryError(422, "a note needs text")
+        with self.store.tx() as db:
+            Store.event(db, actor, "version.note", agent_id, version, note=note.strip())
+        audit_event(action=f"agent.registry.note:{agent_id}", decision="allow", principal=actor, version=version)
+        return {"agent_id": agent_id, "version": version, "noted": True}
 
     def manifest(self, agent_id: str, version: Optional[str] = None) -> Optional[mf.AgentManifest]:
         row = self._row(agent_id, version)
@@ -325,6 +392,15 @@ class Registry:
         if latest and not _newer(m.identity.version, max(latest, key=lambda v: _semver(v)[:3])):
             raise RegistryError(409, f"{m.id} {m.identity.version} is not newer than the latest registered "
                                      f"version {max(latest, key=lambda v: _semver(v)[:3])}")
+        held = None
+        if m.lifecycle.state.value in NEEDS_APPROVAL and (m.id, m.identity.version, fp) not in PRE_GOVERNANCE_BASELINE:
+            # A manifest cannot make itself runnable: it is registered for review, and only the approver's signed
+            # approval moves it on (12 Dec 2026). Its claimed approval is kept in the history, as a claim.
+            held = {"claimed_state": m.lifecycle.state.value, "claimed_approved_by": m.lifecycle.approved_by}
+            raw = m.model_dump(mode="json")
+            raw["lifecycle"].update(state="review", approved_by=None, approved_on=None, deprecated_on=None,
+                                    sunset_on=None, replaced_by=None)
+            m = mf.AgentManifest.model_validate(raw)
         a, b, c, _ = _semver(m.identity.version)
         now = time.time()
         with self.store.tx() as db:
@@ -338,7 +414,8 @@ class Registry:
             for cap in m.capabilities:
                 db.execute("INSERT INTO capabilities VALUES (?,?,?)", (m.id, m.identity.version, cap.value))
             Store.event(db, actor, "version.registered", m.id, m.identity.version, state=m.lifecycle.state.value,
-                        fingerprint=fp, capabilities=[c.value for c in m.capabilities])
+                        fingerprint=fp, capabilities=[c.value for c in m.capabilities],
+                        **({"held_for_review": held} if held else {}))
         audit_event(action=f"agent.registry.register:{m.id}", decision="allow", principal=actor,
                     version=m.identity.version)
         _refresh()
@@ -346,12 +423,18 @@ class Registry:
                 "state": m.lifecycle.state.value, "fingerprint": fp}
 
     def set_state(self, agent_id: str, version: str, new_state: str, actor: str, *,
-                  approved_by: Optional[str] = None, approved_on: Optional[str] = None,
-                  sunset_on: Optional[str] = None, replaced_by: Optional[str] = None,
-                  reason: str = "") -> dict[str, Any]:
+                  approval: Optional[dict[str, Any]] = None, approved_by: Optional[str] = None,
+                  approved_on: Optional[str] = None, sunset_on: Optional[str] = None,
+                  replaced_by: Optional[str] = None, reason: str = "") -> dict[str, Any]:
         row = self._row(agent_id, version)
         if row is None:
             raise RegistryError(404, f"Unknown agent version: {agent_id} {version}")
+        if approved_by is not None or approved_on is not None:
+            # 12 Dec 2026: approvals recorded under a typed name are what this replaces.
+            raise RegistryError(422, "an approval cannot be typed: it is signed by the approver with their own key "
+                                     "(nexa.approval/1.0, v1/tools/nexa_approver.py) and submitted as `approval`")
+        if approval is not None:
+            self.record_decision(agent_id, version, approval, actor)
         try:
             old, new = mf.LifecycleState(row["state"]), mf.LifecycleState(new_state)
         except ValueError:
@@ -364,12 +447,20 @@ class Registry:
         lc = raw["lifecycle"]
         lc["state"] = new.value
         today = date.today().isoformat()
+        signed = None
+        if new.value in NEEDS_APPROVAL and not (new == mf.LifecycleState.deprecated and
+                                                old == mf.LifecycleState.active):
+            st = self.approval_status(row)
+            if not st.get("verified") and not st.get("baseline"):
+                raise RegistryError(403, f"{agent_id} {version} cannot become {new.value}: it needs the approver's "
+                                         f"signed approval of this exact version ({st['reason']})")
+            if st.get("verified") and st["decision"] != "approve":
+                raise RegistryError(403, f"{agent_id} {version}: the approver's latest decision is to reject it")
+            signed = st
         if new == mf.LifecycleState.approved:
             if actor == row["registered_by"]:
                 raise RegistryError(403, "a version cannot be approved by the identity that registered it")
-            if not approved_by:
-                raise RegistryError(422, "approval needs approved_by (the approver's name)")
-            lc["approved_by"], lc["approved_on"] = approved_by, approved_on or today
+            lc["approved_by"], lc["approved_on"] = signed["person"], signed["signed_at"][:10]
         if new == mf.LifecycleState.evaluation and not (reason or "").strip():
             raise RegistryError(422, "evaluation needs a reason (who authorised the evaluation, and why)")
         if new == mf.LifecycleState.deprecated:
@@ -400,7 +491,8 @@ class Registry:
                         agent_id, version))
             Store.event(db, actor, "version.state", agent_id, version, old=old.value, new=new.value,
                         reason=reason, approved_by=lc.get("approved_by"), sunset_on=lc.get("sunset_on"),
-                        replaced_by=lc.get("replaced_by"))
+                        replaced_by=lc.get("replaced_by"),
+                        approver_key=(signed or {}).get("key_id"), signed_at=(signed or {}).get("signed_at"))
         audit_event(action=f"agent.registry.state:{agent_id}", decision="allow", principal=actor,
                     version=version, old=old.value, new=new.value)
         _refresh()

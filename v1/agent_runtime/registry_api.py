@@ -7,6 +7,9 @@
   PUT  /v1/registry/agents/{id}/versions/{v}/state   lifecycle change
   POST /v1/registry/agents/{id}/disable        kill switch (reason required)
   POST /v1/registry/agents/{id}/enable
+  POST /v1/registry/agents/{id}/versions/{v}/decision   record the approver's signed decision
+  POST /v1/registry/agents/{id}/versions/{v}/notes      append a note (reconciliation) to the history
+  GET  /v1/registry/approvers                  the registered approver keys (public parts)
   GET  /v1/registry/agents/{id}/history        audit trail of the agent
   GET  /v1/registry/history                    audit trail of the registry
   GET  /v1/registry/discover                   agents this caller may use for a capability
@@ -62,6 +65,8 @@ def _call(fn, *args, **kwargs):
 class StateChange(BaseModel):
     state: str
     reason: str = Field("", max_length=500)
+    # The approver's signed decision (nexa.approval/1.0). A typed name (approved_by) is refused.
+    approval: Optional[dict] = None
     approved_by: Optional[str] = Field(None, max_length=120)
     approved_on: Optional[str] = None
     sunset_on: Optional[str] = None
@@ -131,9 +136,37 @@ async def set_state(agent_id: str, version: str, body: StateChange,
         _need(principal, "agents.admin", "state")
     else:
         raise HTTPException(status_code=422, detail=f"Unknown lifecycle state: {body.state}")
-    return _call(_reg().set_state, agent_id, version, body.state, principal.subject,
+    return _call(_reg().set_state, agent_id, version, body.state, principal.subject, approval=body.approval,
                  approved_by=body.approved_by, approved_on=body.approved_on, sunset_on=body.sunset_on,
                  replaced_by=body.replaced_by, reason=body.reason)
+
+
+class Decision(BaseModel):
+    approval: dict
+
+
+class Note(BaseModel):
+    note: str = Field(min_length=10, max_length=2000)
+
+
+@router.post("/agents/{agent_id}/versions/{version}/decision")
+async def decision(agent_id: str, version: str, body: Decision, principal: Principal = Depends(require_principal)):
+    """Record the approver's signed decision. The authority is the signature, not the caller."""
+    _need(principal, "agents.admin", "decision")
+    return _call(_reg().record_decision, agent_id, version, body.approval, principal.subject)
+
+
+@router.post("/agents/{agent_id}/versions/{version}/notes")
+async def note(agent_id: str, version: str, body: Note, principal: Principal = Depends(require_principal)):
+    _need(principal, "agents.admin", "note")
+    return _call(_reg().note, agent_id, version, principal.subject, body.note)
+
+
+@router.get("/approvers")
+async def approver_keys(principal: Principal = Depends(require_principal)):
+    from v1.agent_runtime import approvals
+    return {"approvers": [{k: v for k, v in a.items() if not k.startswith("_")}
+                          for a in approvals.approvers().values() if not a.get("test_only")]}
 
 
 @router.post("/agents/{agent_id}/disable")

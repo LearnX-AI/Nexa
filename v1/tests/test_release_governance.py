@@ -98,7 +98,14 @@ def test_the_evaluator_role_grants_nothing_else(evaluated):
 def test_evaluation_cannot_become_active_without_approval(evaluated):
     r = to(evaluated, "active")
     assert r.status_code == 409 and "evaluation cannot become active" in r.json()["detail"]
-    assert to(evaluated, "approved", approved_by="Mr. Chandana").status_code == 200
+    # Evaluation is no approval: approving needs the approver's signed decision on this exact version.
+    assert to(evaluated, "approved", approved_by="Mr. Chandana").status_code == 422
+    assert to(evaluated, "approved").status_code == 403
+    from v1.agent_runtime import approvals
+    sk, kid = approvals.trust_for_tests("Approver Test", "user:approver-test")
+    fp = registry.REGISTRY._row("nexa-tutor", "1.1.0")["fingerprint"]
+    assert to(evaluated, "approved", approval=approvals.sign(sk, approvals.statement("nexa-tutor", "1.1.0", fp, kid))
+              ).status_code == 200
     assert to(evaluated, "active").status_code == 200
     assert run(STUDENT).x_nexa["agent_version"] == "1.1.0"
 
