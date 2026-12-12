@@ -1,0 +1,5 @@
+{
+  "schema": "nexa.approvers/1.0",
+  "note": "Release approvers' public keys (signed approvals, NEXA-M4-010 follow-up). A key is added or revoked only through a reviewed pull request that the approver has confirmed: a key here can activate agents for schools. Private keys never leave the approver's own computer.",
+  "approvers": []
+}

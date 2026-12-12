@@ -12,6 +12,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from v1.agent_runtime import approvals
 from v1.agent_runtime import config as rt_config, gateway_client, presence, registry, runtime, tools
 from v1.agent_runtime.main import app as runtime_app
 from v1.agent_runtime.orchestration import engine
@@ -57,7 +58,7 @@ def world(monkeypatch):
     for agent, v in (("nexa-curriculum-tutor", "0.2.0"), ("nexa-lesson-planner", "0.1.0")):
         if reg._row(agent, v)["state"] == "draft":
             reg.set_state(agent, v, "review", "user:engineer")
-        reg.set_state(agent, v, "approved", "user:admin", approved_by="Security test approver")
+        approvals.approve_for_tests(reg, agent, v, "user:admin")
         reg.set_state(agent, v, "active", "user:admin")
     pdp.load()
     engine.load_workflows()

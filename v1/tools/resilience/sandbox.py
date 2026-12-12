@@ -258,15 +258,15 @@ class World:
         from v1.tool_gateway.main import app as tool_app
         registry.reload(":memory:")
         reg = registry.REGISTRY
-        reg.set_state("nexa-curriculum-tutor", "0.2.0", "approved", "eval:admin", approved_by="Resilience evaluation")
-        reg.set_state("nexa-curriculum-tutor", "0.2.0", "active", "eval:admin")
+        from v1.agent_runtime import approvals
+        # The isolated NEXA approves with a key trusted in this process only (signed approvals).
+        approvals.approve_for_tests(reg, "nexa-curriculum-tutor", "0.2.0", "eval:admin", state="active")
         if self.proposals:
             from v1.agent_runtime import manifest as mf
             for m in mf.load_proposals().values():
                 v = m.identity.version
                 if m.lifecycle.state.value == "review":
-                    reg.set_state(m.id, v, "approved", "eval:admin", approved_by="Sandbox evaluation")
-                    reg.set_state(m.id, v, "active", "eval:admin")
+                    approvals.approve_for_tests(reg, m.id, v, "eval:admin", state="active")
         pdp.load()
         engine.load_workflows()
         gateway.load(audit_path=":memory:")

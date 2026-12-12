@@ -114,8 +114,9 @@ Their manifests record the M1 baseline as the approval source; approving this co
 1. Copy the closest example to `v1/agent_runtime/agents/<new-id>.json`, state `draft`, version `0.1.0`.
 2. Fill every section; run `python -m v1.agent_runtime.manifest validate` until it passes.
 3. Open a pull request (CI validates it); set state `review` when it is ready.
-4. The approver reviews the manifest (not the code) and records `approved_by` and `approved_on`; state
-   `approved`.
+4. The approver reviews the manifest (not the code) and signs an approval of that exact version with their
+   own key; the registry verifies it and fills `approved_by` and `approved_on` from the signature; state
+   `approved`. (Since 12 Dec 2026 these fields cannot be typed: see NEXA-release-governance.md, *Signed approvals*.)
 5. Set `active` in the release that deploys it.
 
 ## 8. Not in nexa.agent/1.0 (later in M3)

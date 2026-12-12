@@ -7,6 +7,7 @@ import os
 
 import pytest
 
+from v1.agent_runtime import approvals
 from v1.agent_runtime import gateway_client, manifest as mf, pedagogy, registry, runtime
 from v1.agent_runtime.pedagogy import contract as pc
 from v1.identity.principal import Principal
@@ -191,7 +192,7 @@ def test_proposals_are_registered_for_review_and_the_current_version_keeps_servi
                                                                                 ("1.1.0", "review")]
     assert registry.AGENTS["nexa-tutor"].version == "1.0.0"
     assert registry.AGENTS["nexa-tutor"].pedagogy_version is None
-    reg.set_state("nexa-tutor", "1.1.0", "approved", "user:admin", approved_by="Mr. Chandana")
+    approvals.approve_for_tests(reg, "nexa-tutor", "1.1.0", "user:admin")
     reg.set_state("nexa-tutor", "1.1.0", "active", "user:admin")
     assert (registry.AGENTS["nexa-tutor"].version, registry.AGENTS["nexa-tutor"].pedagogy_profile) == \
         ("1.1.0", "tutor")
@@ -221,7 +222,7 @@ def test_the_helpline_is_not_treated_as_personal_data():
 def activated(monkeypatch):
     reg = registry.reload(":memory:")
     for aid in ("nexa-tutor", "nexa-precise"):
-        reg.set_state(aid, "1.1.0", "approved", "user:admin", approved_by="Test approver")
+        approvals.approve_for_tests(reg, aid, "1.1.0", "user:admin")
         reg.set_state(aid, "1.1.0", "active", "user:admin")
     seen = []
 

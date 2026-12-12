@@ -70,9 +70,9 @@ cd /home/admin/Nexa/Nexa
 (set -a; . <(sudo cat /etc/nexa/identity.env); set +a; /home/admin/Nexa/venv310/bin/python -m v1.tools.agent_lifecycle <agent> <version> --to evaluation --reason "<why>" --actor "user:<you>")
 ```
 
-- Going to `approved` or `active` needs an approval with the approver's name (`agents.approve`). Engineering never records an approval on someone's behalf.
+- Going to `approved` or `active` needs the approver's **signed approval** of that exact version (NEXA-release-governance.md, *Signed approvals*). An approval cannot be typed; engineering requests one with `agent_lifecycle --request-approval` and submits the approver's signed file with `--approval`.
 - **Kill switch:** `--to suspended` with a reason stops an agent at once for everyone. The registry API's disable endpoint does the same for all versions of an agent.
-- See what runs on the host: `python -m v1.tools.m4_exit_check --live` lists every M4 agent version, its state and its approval. Any version runnable by general users without an approval record is a failure.
+- See what runs on the host: `python -m v1.tools.m4_exit_check --live` lists every M4 agent version, its state and its approval. Any version runnable by general users without a verified signed approval is a failure.
 
 ## 4. Evaluations before and after a change
 
@@ -118,4 +118,4 @@ cd /home/admin/Nexa/Nexa
 | The model is slow or down | The Model Gateway health and the vLLM process. Workflows fail safe: they settle and say why, with no invented answer (M4-009 degraded cases) |
 | Curriculum answers uncited or wrong | `provenance_check`; the Knowledge Service logs; the last retrieval change and its gate record |
 | An agent misbehaves | Suspend it (section 3); then investigate from its run traces |
-| A wrong approval record | Do not change it silently: report it to the approver, then correct it through the registry with the reason |
+| A wrong approval record | Do not change it silently: report it to the approver, add a note (`POST .../versions/<v>/notes`), and move the version to evaluation. Only the approver's signed decision approves it |
