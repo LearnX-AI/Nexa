@@ -30,6 +30,7 @@ Statement (canonical JSON, the bytes that are signed):
 from __future__ import annotations
 
 import base64
+import functools
 import hashlib
 import json
 import os
@@ -131,7 +132,7 @@ def verify(approval: Any, *, agent_id: str, version: str, fingerprint: str, owne
         sig = base64.b64decode(approval["signature"], validate=True)
     except (ValueError, TypeError):
         raise ApprovalError(422, "the signature is not base64") from None
-    if not ed25519.verify(key["_public"], canonical(st), sig):
+    if not _verified(key["_public"], canonical(st), sig):
         raise ApprovalError(403, "the signature does not verify: the statement was changed, or not signed by "
                                  f"{key['person']}")
     try:
@@ -162,6 +163,15 @@ def request(agent_id: str, version: str, fingerprint: str, evidence: list[str], 
 
 
 _TEST_SIGNER: dict[str, Any] = {}
+_TEST_SIGNED: dict[tuple, dict] = {}
+
+
+@functools.lru_cache(maxsize=4096)
+def _verified(public: bytes, message: bytes, signature: bytes) -> bool:
+    """Ed25519 verification, remembered: a stored approval is re-verified every time its version is shown, and the
+    answer for the same key, statement and signature never changes (revocation, age and four eyes are checked
+    outside this, every time)."""
+    return ed25519.verify(public, message, signature)
 
 
 def approve_for_tests(reg, agent_id: str, version: str, actor: str, *, state: str = "approved",
@@ -172,7 +182,12 @@ def approve_for_tests(reg, agent_id: str, version: str, actor: str, *, state: st
         sk, kid = trust_for_tests("Test approver", "test:approver")
         _TEST_SIGNER.update(sk=sk, kid=kid)
     row = reg._row(agent_id, version)
-    appr = sign(_TEST_SIGNER["sk"], statement(agent_id, version, row["fingerprint"], _TEST_SIGNER["kid"]))
+    k = (agent_id, version, row["fingerprint"], _TEST_SIGNER["kid"])
+    appr = _TEST_SIGNED.get(k)
+    if appr is None or datetime.now(timezone.utc) - datetime.strptime(
+            appr["statement"]["signed_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc) > timedelta(days=1):
+        appr = _TEST_SIGNED[k] = sign(_TEST_SIGNER["sk"], statement(agent_id, version, row["fingerprint"],
+                                                                     _TEST_SIGNER["kid"]))
     out = None
     path = {"approved": ["approved"], "active": ["approved", "active"]}[state]
     current = row["state"]
