@@ -1911,12 +1911,31 @@ def retrieve_curriculum_context(query: str, scope: dict = None, k: int = 14):
         except Exception as exc:
             print(f"[retrieval] fresh-handle fallback failed: {exc}")
 
+    # Acronyms (PCR, DNA, ATP...): embeddings rank "stages of PCR and what temperature"
+    # nearer to heat-and-temperature notes than to the PCR lesson, so the chunks that
+    # contain the term itself are fetched too, within the same filter.
+    acronyms = _query_acronyms(query)
+    for term in acronyms[:3]:
+        try:
+            raw = store.similarity_search_with_score(
+                query, k=k, filter=_chroma_filter(used_filter), where_document={"$contains": term})
+            if raw:
+                _merge(raw)
+                print(f"[retrieval] +{len(raw)} chunks containing {term!r}")
+        except Exception as exc:
+            print(f"[warn] term retrieval failed ({term}): {exc}")
+
+    def _has_acronym(doc):
+        body = getattr(doc, "page_content", "") or ""
+        return any(t in body for t in acronyms)
+
     if not hits:
         print(f"[retrieval] no chunks for {query[:60]!r}")
         return None
 
-    # Re-rank the merged pool by distance so the best chunks (LMS or PDF) lead.
-    hits.sort(key=lambda item: item[1])
+    # Re-rank the merged pool by distance so the best chunks (LMS or PDF) lead;
+    # chunks containing the question's acronym first.
+    hits.sort(key=lambda item: (0 if acronyms and _has_acronym(item[0]) else 1, item[1]))
     hits = hits[:k]
 
     keywords = _content_keywords(query)
@@ -1978,6 +1997,7 @@ def retrieve_curriculum_context(query: str, scope: dict = None, k: int = 14):
             return None
 
     scored.sort(key=lambda item: (
+        0 if acronyms and _has_acronym(item[0]) else 1,
         0 if item[3] else 1,
         -DOCTYPE_PRIORITY.get(_meta(item[0]).get("doctype", ""), 0),
         item[1],
@@ -2154,8 +2174,22 @@ _TOPIC_STOPWORDS = {
     "define", "definition", "meaning",
 }
 
+_ACRONYM_STOP = {"PDF", "OK", "PNG", "NEXA", "PPT", "PPTX", "DOCX"}
+
+
+def _query_acronyms(text: str) -> list:
+    """Upper-case terms such as PCR, DNA, ATP, NGS, CO2: short, so the 4-letter keyword rule drops them,
+    and specific, so a chunk that contains one is about that topic."""
+    out = []
+    for t in re.findall(r"\b[A-Z][A-Z0-9]{1,5}\b", text or ""):
+        if t not in _ACRONYM_STOP and t not in out:
+            out.append(t)
+    return out
+
+
 def _content_keywords(text: str) -> list:
     tokens = re.findall(r"[a-z]{4,}", (text or "").lower())
+    tokens = [a.lower() for a in _query_acronyms(text)] + tokens
     seen, out = set(), []
     for token in tokens:
         if token in _TOPIC_STOPWORDS or token in seen:
