@@ -20,7 +20,14 @@ Related documents:
 | Tool Gateway (tools, math engine, media, insights) | `nexa-tool-gateway` | 8105 | `identity.env`, `tool-gateway.env` |
 
 - All services bind to 127.0.0.1, run as `admin`, use the Python at `/home/admin/Nexa/venv310`, and log JSON to journald.
-- NEXA v0 runs separately and is not touched by anything here.
+- NEXA v0 runs separately and is not touched by anything here. It is `nexa.service` (port 8000), and the EduNeX LMS widget reaches it through the tunnel. It runs from **`/home/admin/Nexa`** (`main.py`, `index.html` there), not from the git checkout in `/home/admin/Nexa/Nexa`, so `deploy.sh` does not change it. To release a v0 change:
+  1. Compare the fingerprint of `/home/admin/Nexa/main.py` with the commit the change was made on.
+  2. Back up the file (`main.py.bak-<UTC time>`).
+  3. Copy the file from the checkout.
+  4. Run `sudo systemctl restart nexa.service`.
+  5. Wait for `/health`.
+
+  A restart clears documents uploaded into open chats. Its log: `journalctl -u nexa.service` (`[intent]`, `[answer] served from curriculum|general knowledge|conversation transcript`, `[curriculum] sources:`).
 - The tunnel process (nexa-tunnel) is not restarted as part of NEXA operations.
 
 ```bash

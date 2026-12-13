@@ -5377,6 +5377,8 @@ async def chat_endpoint(request: ChatRequest):
                     parse_lesson_request_scope(search_message))
             except Exception as exc:
                 print(f"Curriculum retrieval failed: {exc}")
+            if curriculum:
+                print(f"[curriculum] sources: {', '.join(curriculum.get('sources', [])[:8])}")
             if curriculum and not _material_covers_topic(search_message, curriculum["context"]):
                 print("[answer] retrieved material does not match the question -> general")
                 curriculum = None
@@ -5391,7 +5393,8 @@ async def chat_endpoint(request: ChatRequest):
                     answer = drafted
                     print("[answer] served from curriculum with history")
                 else:
-                    print("[answer] curriculum evasive or empty -> general knowledge")
+                    print("[answer] curriculum evasive or empty -> general knowledge; drafted: "
+                          f"{(drafted or '')[:240]!r}")
             else:
                 print("[answer] curriculum miss -> general knowledge")
         if answer is None:
