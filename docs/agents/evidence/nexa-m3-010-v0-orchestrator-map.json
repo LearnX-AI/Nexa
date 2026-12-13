@@ -233,6 +233,12 @@
       "note": "Clarifying questions as session state of the M4 agent.",
       "milestone": "M4"
     },
+    "ground_lesson_spec": {
+      "decision": "replace",
+      "v1": "v1/agent_runtime/agents/nexa-lesson-planner.json",
+      "note": "Keeps only the lesson details the teacher gave, so missing ones are asked; M4 agent input validation.",
+      "milestone": "M4"
+    },
     "lesson_uses_material": {
       "decision": "replace",
       "v1": "v1/agent_runtime/agents/nexa-lesson-planner.json",
