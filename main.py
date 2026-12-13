@@ -301,6 +301,20 @@ def _extract_uploaded_text(path: str, filename: str) -> str:
 
 
 
+_REFERS_BACK_RE = re.compile(r"\b(this|that|these|those|it|above|same|previous)\b", re.IGNORECASE)
+
+
+def lesson_uses_material(message: str, reply_ctx: str = "", doc_context: str = "") -> bool:
+    """Build the lesson from supplied material only when the teacher points at it: a reply to a
+    message, or a request that names or refers to the document ('from this document', 'on this').
+    A plain 'Create a lesson plan' in a chat that has a document is a new request: ask for the topic."""
+    if reply_ctx and len(reply_ctx.split()) > 8:
+        return True
+    if not (doc_context and len(doc_context.split()) > 8):
+        return False
+    return bool(_DOC_REFERENCE_RE.search(message or "") or _REFERS_BACK_RE.search(message or ""))
+
+
 def build_lesson_request(spec: dict) -> str:
     """Turn a filled spec into a clean standalone request string."""
     topic = (spec.get("topic") or "").strip()
@@ -5273,8 +5287,8 @@ async def chat_endpoint(request: ChatRequest):
                 status_message = None
                 return _finish(next_question)
             SESSION_PENDING_LESSON.pop(session_id, None)
-            print(f"[lesson] spec complete: {spec}")
-            source_text = reply_ctx if reply_ctx else doc_context
+            print(f"[lesson] spec complete: { {k: v for k, v in spec.items() if k != 'source'} }")
+            source_text = spec.get("source") or (doc_context if spec.get("use_material") else "")
             return _generate_lesson_and_finish(
                 build_lesson_request(spec), access_role, source_text,
                 spec.get("topic", ""), lower_msg, _finish)
@@ -5338,19 +5352,28 @@ async def chat_endpoint(request: ChatRequest):
             if access_role != "teacher":
                 return _finish("Only teachers can create full lesson plans. "
                                "Please sign in with a teacher EduNex account.")
-            source_text = reply_ctx if reply_ctx else doc_context
+            uses_material = lesson_uses_material(request.message, reply_ctx, doc_context)
+            source_text = (reply_ctx or doc_context) if uses_material else ""
+            # The conversation only resolves references ('a lesson plan on that'); a plain
+            # request does not take its topic from whatever was discussed before.
+            refers_back = bool(_REFERS_BACK_RE.search(request.message or ""))
             spec = extract_lesson_spec_llm(
-                search_message, get_recent_turns_text(session_id, n=6))
+                search_message, get_recent_turns_text(session_id, n=6) if refers_back else "")
             spec["request"] = search_message
-            if not spec.get("topic") and source_text and len(source_text.split()) > 8:
+            spec["use_material"] = uses_material
+            spec["source"] = reply_ctx if (uses_material and reply_ctx) else ""
+            if uses_material and not spec.get("topic"):
                 spec["topic"] = topic_from_material(source_text)
                 print(f"[lesson] topic from supplied material: {spec['topic']!r}")
+            print(f"[lesson] uses_material={uses_material} spec={ {k: v for k, v in spec.items() if k != 'source'} }")
             slot, question = next_missing_lesson_slot(spec)
-            if slot and not (source_text and len(source_text.split()) > 8):
+            if slot:
                 SESSION_PENDING_LESSON[session_id] = spec
                 status_message = None
+                if uses_material and spec.get("topic"):
+                    question = (f"I'll build the lesson plan on {spec['topic']} from the material "
+                                f"you shared. {question}")
                 return _finish(question)
-            print(f"[lesson] spec={spec}")
             return _generate_lesson_and_finish(
                 build_lesson_request(spec), access_role, source_text,
                 spec.get("topic", ""), lower_msg, _finish)
