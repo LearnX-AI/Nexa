@@ -261,6 +261,34 @@ def extract_lesson_spec_llm(message: str, recent_conversation: str = "") -> dict
         return empty
 
 
+def ground_lesson_spec(spec: dict, text: str) -> dict:
+    """Keep only the details the teacher actually gave. The extractor fills gaps with the examples in
+    its own instructions ('photosynthesis', 'Grade 11', 'Biology'): a plain 'Create a lesson plan.'
+    came back as a Grade 11 Biology photosynthesis plan without a single question (DGX, 13 Dec 2026)."""
+    low = (text or "").lower()
+    out = dict(spec)
+    topic = (spec.get("topic") or "").strip()
+    words = [w for w in re.findall(r"[a-z0-9]{3,}", topic.lower())
+             if w not in {"the", "and", "for", "lesson", "plan", "with", "about"}]
+    if topic and not any(w[:6] in low for w in words):
+        out["topic"] = ""
+    grade = (spec.get("grade") or "").strip()
+    nums = re.findall(r"\d+", grade)
+    if grade and not (nums and re.search(r"\b(?:grade|gr\.?|year|form|class)\s*" + nums[0] + r"\b", low)):
+        out["grade"] = ""
+    subject = (spec.get("subject") or "").strip()
+    if subject and subject.lower()[:5] not in low:
+        out["subject"] = ""
+    duration = (spec.get("duration") or "").strip()
+    dn = re.findall(r"\d+", duration)
+    if duration and not (dn and re.search(dn[0] + r"\s*(?:-\s*)?(?:min|minute|hour|hr|h\b|period)", low)):
+        out["duration"] = ""
+    dropped = {k: spec[k] for k in ("topic", "grade", "subject", "duration") if spec.get(k) and not out.get(k)}
+    if dropped:
+        print(f"[lesson] not in the request, will ask: {dropped}")
+    return out
+
+
 _LESSON_SLOTS = [
     ("topic",    "Which topic should the lesson cover?"),
     ("grade",    "Which grade is it for?"),
@@ -5357,8 +5385,9 @@ async def chat_endpoint(request: ChatRequest):
             # The conversation only resolves references ('a lesson plan on that'); a plain
             # request does not take its topic from whatever was discussed before.
             refers_back = bool(_REFERS_BACK_RE.search(request.message or ""))
-            spec = extract_lesson_spec_llm(
-                search_message, get_recent_turns_text(session_id, n=6) if refers_back else "")
+            said = get_recent_turns_text(session_id, n=6) if refers_back else ""
+            spec = ground_lesson_spec(extract_lesson_spec_llm(search_message, said),
+                                      f"{search_message}\n{said}")
             spec["request"] = search_message
             spec["use_material"] = uses_material
             spec["source"] = reply_ctx if (uses_material and reply_ctx) else ""

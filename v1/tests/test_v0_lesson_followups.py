@@ -40,3 +40,28 @@ def test_the_flow_always_asks_when_a_detail_is_missing():
     body = SRC[SRC.index("# ---- LESSON PLAN (teacher only) ----"):SRC.index("# ---- QUESTION GENERATION")]
     assert "if slot:\n" in body and "if slot and not (source_text" not in body
     assert "get_recent_turns_text(session_id, n=6) if refers_back else" in body
+
+
+NS2 = {"re": re, "print": lambda *a, **k: None}
+exec(SRC[SRC.index("def ground_lesson_spec"):SRC.index("_LESSON_SLOTS = [")], NS2)
+ground = NS2["ground_lesson_spec"]
+INVENTED = {"topic": "Photosynthesis", "grade": "Grade 11", "subject": "Biology", "duration": "40 minutes"}
+
+
+def test_details_the_teacher_did_not_give_are_dropped_and_asked():
+    """DGX 13 Dec 2026: 'Create a lesson plan.' came back as a Grade 11 Biology photosynthesis plan."""
+    assert ground(INVENTED, "Create a lesson plan.") == {"topic": "", "grade": "", "subject": "", "duration": ""}
+
+
+def test_details_the_teacher_gave_are_kept():
+    m = "Create a 40 minute lesson plan on photosynthesis for Grade 11 Biology"
+    assert ground(INVENTED, m) == INVENTED
+    assert ground(INVENTED, "lesson plan on photosynthesis")["topic"] == "Photosynthesis"
+    assert ground(INVENTED, "lesson plan on photosynthesis")["grade"] == ""
+    assert ground({**INVENTED, "duration": "1 hour"}, "a one-period lesson")["duration"] == ""
+    assert ground({**INVENTED, "duration": "1 hour"}, "a 1 hour lesson")["duration"] == "1 hour"
+
+
+def test_the_extracted_spec_is_grounded_before_asking():
+    body = SRC[SRC.index("# ---- LESSON PLAN (teacher only) ----"):SRC.index("# ---- QUESTION GENERATION")]
+    assert "spec = ground_lesson_spec(extract_lesson_spec_llm(" in body
