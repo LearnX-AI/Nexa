@@ -233,6 +233,12 @@
       "note": "Clarifying questions as session state of the M4 agent.",
       "milestone": "M4"
     },
+    "lesson_uses_material": {
+      "decision": "replace",
+      "v1": "v1/agent_runtime/agents/nexa-lesson-planner.json",
+      "note": "Whether a lesson plan is built from supplied material (a reply, or a request that points at the document); M4, with uploaded material through a governed document tool.",
+      "milestone": "M4"
+    },
     "build_lesson_request": {
       "decision": "replace",
       "v1": "v1/agent_runtime/agents/nexa-lesson-planner.json",
