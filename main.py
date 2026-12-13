@@ -992,7 +992,7 @@ def strip_curriculum_meta(text: str) -> str:
     kept = [b for b in blocks if not _CURRICULUM_META_RE.search(b)]
     return re.sub(r"\n{3,}", "\n\n", "\n\n".join(kept)).strip()
 
-def build_conversational_reply(message: str, name: str = "") -> str:
+def build_conversational_reply(message: str, name: str = "", session_id: str = "") -> str:
     if not (LANGCHAIN_AVAILABLE and llm is not None):
         return "I'm doing well, thanks! What would you like to learn about today?"
     try:
@@ -1001,9 +1001,12 @@ def build_conversational_reply(message: str, name: str = "") -> str:
         system = (
             "You are Nexa, a warm, friendly educational assistant for PNG students." + who +
             " Reply naturally and briefly to casual conversation, then gently invite them to "
-            "ask about their studies. 1-2 sentences. No markdown headings."
+            "ask about their studies. 1-2 sentences. No markdown headings. The earlier turns "
+            "of this conversation are included: if the message refers to them, answer from "
+            "them, and never say there was no earlier conversation when there was."
         )
-        resp = llm.invoke([SystemMessage(content=system), HumanMessage(content=message)])
+        history = build_message_history(session_id, max_turns=6) if session_id else []
+        resp = llm.invoke([SystemMessage(content=system), *history, HumanMessage(content=message)])
         return (resp.content if hasattr(resp, "content") else str(resp)).strip()
     except Exception:
         return "I'm doing well, thanks for asking! What would you like to learn about today?"
@@ -1114,10 +1117,19 @@ _CONVERSATION_META_PHRASES = (
 )
 
 
+_CONVERSATION_META_RE = re.compile(
+    r"\bwhat (did|have|was|were) (i|we) (just |last |first |earlier |previously )?"
+    r"(ask|asked|say|said|talk|talking|discuss|discussing|doing|asking)\b"
+    r"|\bwhat was (my|the) (last|previous|first|earlier) (question|message)\b"
+    r"|\bremind me what (i|we)\b"
+    r"|\bwhat (are|were) we (talking|discussing)\b"
+    r"|\bdo you remember what (i|we)\b")
+
+
 def is_conversation_meta_question(message: str) -> bool:
     """True when the user is asking ABOUT the conversation, not about a topic."""
     m = (message or "").lower()
-    return any(p in m for p in _CONVERSATION_META_PHRASES)
+    return any(p in m for p in _CONVERSATION_META_PHRASES) or bool(_CONVERSATION_META_RE.search(m))
 
 
 def answer_about_conversation(message: str, session_id: str, access_role: str) -> str:
@@ -5352,7 +5364,7 @@ async def chat_endpoint(request: ChatRequest):
                 request, session_id, pending_image_request, lower_msg, _finish)
         # ---- SMALLTALK ----
         if intent == "smalltalk":
-            return _finish(build_conversational_reply(request.message, student_name))
+            return _finish(build_conversational_reply(request.message, student_name, session_id))
         answer = solve_simple_reasoning_question(search_message) or None
         if answer is None:
             answer = build_nexa_faq_answer(search_message, session_id=session_id) or None
