@@ -79,6 +79,13 @@ The figures in this section are from the Pomnsoe Jetson Orin NX 16 GB, `llama3.1
 | Model files | Answer model about 5.7 GB (8B q5_K_M), embedding model about 0.3 GB | Storage floor |
 | Accuracy under load | 72–84 % correct, against 77.6 % for the M2-008 live suite on the DGX | Load does not lower answer quality |
 
+**Second device (Hutjena, 14 Dec 2026).** The same test on a second Orin NX 16 GB, with v0 and the desktop also running, gave matching results ([evidence](evidence/m5-001-load-hutjena-20261214.md)):
+- **30 at once:** 30/30 answered, median 125 s;
+- **100 over 5 minutes:** 100/100 answered, median 42 s, 9 in 10 within 148 s, 90 % correct;
+- **peak:** 13.7 GB used, 64 °C, 28.6 W, and no out-of-memory kill.
+
+Without the answer queue, 30 at once got only 18/30 and 100 at once 27/100.
+
 **Planning rule.** A node is sized by how many answers a minute it writes. Students waiting is acceptable up to about 2 minutes for 9 in 10 questions. A school with *n* students who may ask in the same 5 minutes needs about *n* × 0.7 (non-repeated) ÷ 5 answers a minute.
 
 ## 4. Deployment tiers
@@ -86,7 +93,7 @@ The figures in this section are from the Pomnsoe Jetson Orin NX 16 GB, `llama3.1
 | Tier | For | Reference hardware | Answer model | Expected capacity | Status |
 |---|---|---|---|---|---|
 | **S: small** | One class at a time, up to about 15 asking together; schools with limited power | Jetson Orin Nano Super 8 GB (candidate) | A 3–4B model, or 8B at q4 with a 2,048-token context, chosen by the validation in section 5 | To be measured | **Not validated** |
-| **M: standard** | One class of 30 at once, or 100 students over a lesson | Jetson Orin NX 16 GB (Pomnsoe) | `llama3.1:8b` q5_K_M, lean settings | Measured (section 3) | **Validated** (M2-009) |
+| **M: standard** | One class of 30 at once, or 100 students over a lesson | Jetson Orin NX 16 GB (Pomnsoe, Hutjena) | `llama3.1:8b` q5_K_M, lean settings, no desktop session | Measured on two devices (section 3) | **Validated** (M2-009; M5-001 at Hutjena) |
 | **L: large** | Several classes at once, 100+ at the same moment | x86 with an NVIDIA GPU of at least 16 GB, or two Tier M nodes | `llama3.1:8b` or larger | To be measured | Not validated. The Sogeri node is the first x86 candidate |
 | **Assisted (any tier)** | Schools with a dependable link | Any of the above | Local, with `NEXA_EDGE_ANSWER_ROUTE=core_first` | The core writes answers within 25 s when reachable; local is the fallback | Built (M2-009). Needs the core network path (M2-009 decision 1) |
 
@@ -158,7 +165,8 @@ Remote schools have unreliable grid power, heat, dust and humidity, and sometime
 |---|---|---|
 | Pomnsoe | Mains power failure | The node and the school's LMS server went offline together (both last seen about 15 h earlier). Whether they return unattended is to be checked when power is restored |
 | Sogeri | Three boots in 8 days, none preceded by a shutdown | Unclean power loss is routine, not exceptional. A UPS is a requirement at sites like this, not an option |
-| Sogeri | Node reachable, then unreachable, while running | The wired connection was DHCP-only with a static address added and no gateway. When DHCP fails, NetworkManager restarts the connection and the address drops. **Requirement:** a node's address, gateway and DNS are set statically (`ipv4.method manual`), checked by the install |
+| Hutjena | 25-minute classroom load test | Peak 64 °C junction, 28.6 W at the board input, no throttling, at 40 W mode (room temperature not recorded) |
+| Sogeri | Node reachable, then unreachable, while running | The wired connection was DHCP-only with a static address added and no gateway. When DHCP fails, NetworkManager restarts the connection and the address drops. By 14 Dec the connection was on its 112th activation. Without a gateway, the node also could not answer anything outside its own subnet. Fixed on 14 Dec. **Requirement:** a node's address, gateway and DNS are set statically (`ipv4.method manual`), checked by the install |
 
 **Power budget.**
 - **Tier S and M (Jetson):** 15–40 W. A 12 V DC supply and a small UPS or solar battery give hours of operation. This is a reason to prefer Jetson at off-grid schools.
@@ -216,7 +224,7 @@ A device is accepted for a tier only if it passes every **must**. Among devices 
 |---|---|---|
 | Reference architecture documented | Drafted | Sections 1, 6 |
 | Service map | Drafted | Section 2 |
-| Sizing assumptions | Drafted, from Orin NX measurements | Section 3 |
+| Sizing assumptions | Measured on two Orin NX 16 GB nodes (Pomnsoe, Hutjena) | Section 3 |
 | Environmental constraints | Drafted, with field evidence from Pomnsoe and Sogeri; device power-loss tests pending | Section 7 |
 | Hardware decision criteria | Drafted | Section 10 |
 | Minimum and recommended specifications, deployment tiers, upgrade path | Drafted | Sections 4, 8, 9 |
