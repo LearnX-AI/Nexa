@@ -44,9 +44,13 @@ flowchart LR
 | `nexa-edge-gateway` (v1/model_gateway) | 127.0.0.1:8100 | Fair generation queue (`NEXA_GENERATION_CONCURRENCY`), timeouts, waits out a short Ollama restart | Nothing persistent | `Restart=always`, 3 s | No |
 | Ollama | 127.0.0.1:11434 | Answer model (`llama3.1:8b` q5_K_M on the Orin NX), question embedding (`nomic-embed-text`) | Model files (about 6 GB) | Ollama's own unit, plus NEXA's memory settings drop-in | No |
 | School LMS server (separate machine) | School LAN | Moodle, the NEXA widget, the LMS-sync plugin outbox | Learner accounts, LMS content | School's own | The plugin replays queued events when the core is reachable |
-| v0 `nexa.service` (legacy, where present) | :8000 | The previous NEXA | Its own PDFs and vector store | Its own unit | No |
+| v0 `nexa.service` (interim, for the LMS chat widget) | 0.0.0.0:8000 | The LMS chat widget: chat, uploads, reply, history, lesson plans. Runs as its own `nexa` account from `/opt/nexa-v0`, with package versions pinned to the core's | National curriculum PDFs and the school's LMS material in a local index; chat history in a local MariaDB | `Restart=always`, 5 s | No |
+| MariaDB (with v0) | 127.0.0.1:3306 | v0 chat history | Learner chat history: stays on the node | Distribution unit | No |
 
-v0 is being retired from school nodes (M2-009 open decision 4) and is not installed on a new node.
+**Interim v0.** The LMS chat widget speaks only v0's API. Until the widget talks to the edge node, a node that serves an LMS widget also runs v0, as Pomnsoe and Hutjena do. This follows the M2-010 decision to retire v0 once the widget has an edge-node path.
+- **Images:** v0's image generation is not installed on a node; it would not fit beside the answer model in 16 GB.
+- **Learner data:** history and uploads never leave the node.
+- **Shared model:** v0 and the edge node share Ollama and the answer model, so a node's answers-a-minute (section 3) covers both together.
 
 What never runs on a school node: document ingestion, OCR, index builds, evaluation, package building, restricted (assessment-key) material, and any other school's content (M2-009 sections 2 and 6).
 
@@ -97,7 +101,12 @@ The figures in this section are from the Pomnsoe Jetson Orin NX 16 GB, `llama3.1
 | Storage | microSD and NVMe on the carrier | NVMe |
 | Price (developer kit) | USD 249 (list) | Higher |
 
-Sources: [NVIDIA developer blog](https://developer.nvidia.com/blog/nvidia-jetson-orin-nano-developer-kit-gets-a-super-boost/), [NVIDIA user guide](https://docs.nvidia.com/jetson/orin-nano-devkit/user-guide/latest/), [CNX Software](https://www.cnx-software.com/2024/12/18/249-nvidia-jetson-orin-nano-super-developer-kit-targets-generative-ai-applications-at-the-edge/). The Orin NX figures are NVIDIA's published module specifications and are to be confirmed against the Pomnsoe unit.
+Sources: [NVIDIA developer blog](https://developer.nvidia.com/blog/nvidia-jetson-orin-nano-developer-kit-gets-a-super-boost/), [NVIDIA user guide](https://docs.nvidia.com/jetson/orin-nano-devkit/user-guide/latest/), [CNX Software](https://www.cnx-software.com/2024/12/18/249-nvidia-jetson-orin-nano-super-developer-kit-targets-generative-ai-applications-at-the-edge/). The Orin NX column uses NVIDIA's published module figures. The Hutjena unit confirms the parts it can show:
+- the device reports *NVIDIA Jetson Orin NX Engineering Reference Developer Kit Super*;
+- 8 Cortex-A78AE cores at up to 1.98 GHz;
+- 15 GB usable memory;
+- a 40 W power mode;
+- JetPack 6.2.1 (L4T R36.4.3).
 
 **Why it is not final.**
 - The Orin NX needed lean memory settings at 16 GB. The Nano Super has half that memory, shared by the OS, Ollama, the answer model, the embedding model, the KV cache and NEXA.
@@ -142,6 +151,14 @@ Remote schools have unreliable grid power, heat, dust and humidity, and sometime
 | Heat (rooms often 30–35 °C) | No throttling below the chosen power mode | Ventilated, dust-filtered enclosure off the floor; Jetson power mode set to the measured one | 30-minute sustained load (section 5) |
 | Theft and tampering | Node is not easily removed or opened | Locked cabinet with the network switch. Secrets are generated on the node and never copied off it | — |
 | Long internet outage | Keeps serving; catches up when reconnected | Pull resumes; several versions behind gets a full package; USB import when there is no link | Covered by M2-009 tests |
+
+**Field evidence (14 Dec 2026).**
+
+| Site | Event | Finding |
+|---|---|---|
+| Pomnsoe | Mains power failure | The node and the school's LMS server went offline together (both last seen about 15 h earlier). Whether they return unattended is to be checked when power is restored |
+| Sogeri | Three boots in 8 days, none preceded by a shutdown | Unclean power loss is routine, not exceptional. A UPS is a requirement at sites like this, not an option |
+| Sogeri | Node reachable, then unreachable, while running | The wired connection was DHCP-only with a static address added and no gateway. When DHCP fails, NetworkManager restarts the connection and the address drops. **Requirement:** a node's address, gateway and DNS are set statically (`ipv4.method manual`), checked by the install |
 
 **Power budget.**
 - **Tier S and M (Jetson):** 15–40 W. A 12 V DC supply and a small UPS or solar battery give hours of operation. This is a reason to prefer Jetson at off-grid schools.
@@ -188,9 +205,9 @@ A device is accepted for a tier only if it passes every **must**. Among devices 
 
 | Site | Device | Role in M5 | State |
 |---|---|---|---|
-| Pomnsoe | Jetson Orin NX 16 GB, `pomnsoe-nexa-server` (10.20.50.11) | Tier M reference; all M2-009 measurements | **Down (14 Dec 2026)**; cause being established |
-| Sogeri | NEXA node to be identified or supplied. `sogerinsoe-YL-ALU2F4L` (10.30.50.10) is Sogeri's **LMS server**, so NEXA is not installed there | Set up from the beginning as an authorised evaluation site | Waiting for a NEXA device |
-| Hutjena | `hutjena-nexa-server` | Second Tier M site | Not yet assessed for M5 |
+| Pomnsoe | Jetson Orin NX 16 GB, `pomnsoe-nexa-server` (10.20.50.11) | Tier M reference; all M2-009 measurements | **Down since a power failure (13–14 Dec 2026)**. To check when power returns: does it come back unattended (section 7)? |
+| Hutjena | Jetson Orin NX 16 GB Super, `hutjena-nexa-server` (10.10.50.11), 1 TB NVMe, JetPack 6.2.1, 40 W | Second Tier M site; first M5 deployment | **Deployed 14 Dec 2026.** Edge node serving hutjena v1 (71 sources, 1,801 chunks, re-embedded locally, probe 0.9006); grounded test answer with citations. v0 for the LMS widget: demo check all pass (upload, reply, memory, history, search, lesson-plan questions). Answer model `llama3.1:8b-instruct-q5_K_M`: reads 419 tokens/s, writes 11.2 tokens/s, 40 s for one 250-word answer over a 2,700-token passage. Up 103 days before the work |
+| Sogeri | Jetson (`tegra-ubuntu`, 10.30.50.11). `sogerinsoe-YL-ALU2F4L` (10.30.50.10) is Sogeri's **LMS server**, so NEXA is not installed there | Third site | **Not ready.** Booted after unclean power losses on 7, 12 and 14 Dec, with no shutdown recorded. Network configured as DHCP with no gateway, so it dropped off the network while running. Static address and gateway being applied |
 | Orin Nano Super | Not yet obtained | Tier S candidate | Needs a unit for section 5 |
 
 ## 12. Acceptance (NEXA-M5-001)
@@ -200,7 +217,7 @@ A device is accepted for a tier only if it passes every **must**. Among devices 
 | Reference architecture documented | Drafted | Sections 1, 6 |
 | Service map | Drafted | Section 2 |
 | Sizing assumptions | Drafted, from Orin NX measurements | Section 3 |
-| Environmental constraints | Drafted; device tests pending | Section 7 |
+| Environmental constraints | Drafted, with field evidence from Pomnsoe and Sogeri; device power-loss tests pending | Section 7 |
 | Hardware decision criteria | Drafted | Section 10 |
 | Minimum and recommended specifications, deployment tiers, upgrade path | Drafted | Sections 4, 8, 9 |
 | Jetson Orin Nano Super evaluated, not treated as final | Evaluation plan drafted; no unit tested | Section 5 |
@@ -211,4 +228,5 @@ A device is accepted for a tier only if it passes every **must**. Among devices 
 1. **Core network path for school nodes**, carried over from M2-009: a named Cloudflare tunnel, or a shared tailnet. This is needed for sync and `core_first`.
 2. **The NEXA device for Sogeri**: an existing school machine, or a new Jetson. NEXA is not co-hosted on a school's LMS server: answer generation would compete with Moodle for the CPU.
 3. **Obtaining an Orin Nano Super** for the section 5 validation.
-4. **Retiring v0** on school nodes (M2-009 decision 4).
+4. **Retiring v0** on school nodes (M2-009 decision 4). This needs the LMS chat widget to talk to the edge node.
+5. **https for the LMS widget.** The LMS is served over https and the node over http, so browsers block the widget. The node needs an https address, the same at every site.
