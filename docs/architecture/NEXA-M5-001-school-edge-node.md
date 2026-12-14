@@ -189,7 +189,7 @@ A device is accepted for a tier only if it passes every **must**. Among devices 
 | Site | Device | Role in M5 | State |
 |---|---|---|---|
 | Pomnsoe | Jetson Orin NX 16 GB, `pomnsoe-nexa-server` (10.20.50.11) | Tier M reference; all M2-009 measurements | **Down (14 Dec 2026)**; cause being established |
-| Sogeri | x86_64 PC, Ubuntu 24.04.4, `sogerinsoe-YL-ALU2F4L` (10.30.50.10) | First x86 node: Tier L or x86 Tier M candidate; hardware-independence evidence | Profiling; set up from the beginning as an authorised evaluation site |
+| Sogeri | NEXA node to be identified or supplied. `sogerinsoe-YL-ALU2F4L` (10.30.50.10) is Sogeri's **LMS server**, so NEXA is not installed there | Set up from the beginning as an authorised evaluation site | Waiting for a NEXA device |
 | Hutjena | `hutjena-nexa-server` | Second Tier M site | Not yet assessed for M5 |
 | Orin Nano Super | Not yet obtained | Tier S candidate | Needs a unit for section 5 |
 
@@ -209,6 +209,6 @@ A device is accepted for a tier only if it passes every **must**. Among devices 
 ## 13. Open decisions
 
 1. **Core network path for school nodes**, carried over from M2-009: a named Cloudflare tunnel, or a shared tailnet. This is needed for sync and `core_first`.
-2. **Whether Sogeri becomes a Tier L reference or an x86 Tier M**. To be decided once its profile is known.
+2. **The NEXA device for Sogeri**: an existing school machine, or a new Jetson. NEXA is not co-hosted on a school's LMS server: answer generation would compete with Moodle for the CPU.
 3. **Obtaining an Orin Nano Super** for the section 5 validation.
 4. **Retiring v0** on school nodes (M2-009 decision 4).
