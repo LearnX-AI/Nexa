@@ -1,6 +1,9 @@
 # NEXA-M5-002: Local Model Runtime & Offline Inference Profile
 
-Status: **Draft for review.** The offline capability matrix is proposed for approval; the tests in section 7 run on the reference edge profile (NEXA-M5-001 Tier M, Jetson Orin NX 16 GB, Hutjena).
+Status: **Submitted for review.**
+
+- **Tested on the reference edge profile:** NEXA-M5-001 Tier M, Jetson Orin NX 16 GB, Hutjena, 16 Dec 2026. The offline check passed 15/15, along with the fallback hierarchy and the model switch and rollback ([evidence](evidence/m5-002-offline-hutjena-20261216.md)).
+- **Capability matrix:** proposed, for approval.
 Builds on: NEXA-M5-001 (school edge node), NEXA-M2-009 (edge knowledge cache), NEXA-ADR-0001 (model gateway, logical models).
 
 ## 1. Principle
@@ -59,7 +62,10 @@ Each answer request goes down this list and stops at the first step that answers
 1. **Answer cache.** The same question, role and package version was answered before: served instantly. This works with no model at all.
 2. **Core NEXA** (only with `NEXA_EDGE_ANSWER_ROUTE=core_first` and a link). The core's larger model writes the answer from the node's own retrieved passages, within 25 s. Otherwise the request falls through.
 3. **Local answer model** through the gateway, in a fair queue. If the model restarts, queued answers wait up to 120 s for it.
-4. **Passages only.** No model can answer: the controlled `generation_unavailable` reply, with the retrieved curriculum passages and their citations, so the student still gets the source text. This is never cached.
+4. **Passages only.** No model can answer: the controlled `generation_unavailable` reply, with the retrieved curriculum passages and their citations, so the student still gets the source text.
+   - If the embedding model is down too, a node waits at most `NEXA_EDGE_EMBED_WAIT_S` (20 s), then finds the passages by keyword search.
+   - This answer is never cached.
+   - Measured on Hutjena: 5 passages in 20.0 s with Ollama stopped.
 5. **No evidence.** Nothing relevant is in the package: a clear "not in your curriculum" reply, or a general answer labelled as such where allowed.
 
 Capabilities that need the internet (web search, web pages) are not in the hierarchy: offline they reply that the feature needs a connection.
@@ -89,7 +95,7 @@ Tools:
 | 3. Model switch and rollback | `nexa-chat-precise` switched from q5 to q4 by configuration only, an answer on q4, then rolled back | The gateway reports the new version, then the old one, and both answer |
 | 4. Performance | M5-001 Hutjena load test | Section 4 targets |
 
-Results: [m5-002 evidence](evidence/) (to be added from the Hutjena run).
+Results: [m5-002 evidence](evidence/m5-002-offline-hutjena-20261216.md). The first two runs found eight defects, all fixed in code before run 3 (evidence, section 4).
 
 ## 8. Acceptance (NEXA-M5-002)
 
@@ -97,6 +103,6 @@ Results: [m5-002 evidence](evidence/) (to be added from the Hutjena run).
 |---|---|
 | Approved offline capability matrix | Proposed (section 2); needs the approver |
 | Performance targets | Set and measured (section 4) |
-| Fallback hierarchy | Defined (section 5); test 2 pending on Hutjena |
-| Deployment and update rules | Defined (section 6); test 3 pending on Hutjena |
-| Tested on the reference edge profile | Tests built; run pending on Hutjena |
+| Fallback hierarchy | Defined (section 5). Tested on Hutjena: cache, passages-only in 20 s with Ollama stopped, recovery |
+| Deployment and update rules | Defined (section 6). Tested on Hutjena: model switched q5 → q4 → q5 by configuration, with the version reported at each step |
+| Tested on the reference edge profile | **Done:** 15/15 offline on Hutjena, 16 Dec 2026 |
