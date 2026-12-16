@@ -49,8 +49,9 @@ def test_every_refused_package_is_recorded_and_changes_nothing(tmp_path, home):
     data = bytearray(open(v1.bundle, "rb").read())
     data[len(data) // 2] ^= 0xFF
     bad.write_bytes(bytes(data))
-    with pytest.raises(sync.SyncError):                                 # altered on the way
-        asyncio.run(sync.install_bundle(home, str(bad), KEY, "pomnsoe", _probe))
+    with pytest.raises(sync.SyncError) as e:                            # altered on the way: said so,
+        asyncio.run(sync.install_bundle(home, str(bad), KEY, "pomnsoe", _probe))   # even at the same version
+    assert "not newer" not in str(e.value)
     refused = [e for e in _log(home) if e["event"] == "refused"]
     assert len(refused) == 2 and all(e["serving"] == 1 for e in refused)
     assert sync.current_version(home) == 1

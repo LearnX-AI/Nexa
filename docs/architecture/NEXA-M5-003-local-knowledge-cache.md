@@ -1,6 +1,6 @@
 # NEXA-M5-003: Local Knowledge Cache & Offline RAG
 
-Status: **Draft for review.** Tests on the reference edge profile (Hutjena) are pending (section 9).
+Status: **Submitted for review.** Tested on the reference edge profile (Hutjena, 16 Dec 2026): offline retrieval with provenance on all 50 results, identical rankings on repeat and after restart, and every reconnect event refused or recorded with the content unchanged ([evidence](evidence/m5-003-knowledge-hutjena-20261216.md)).
 Builds on:
 - NEXA-M2-009, the school edge knowledge cache. It is implemented and in service at Pomnsoe and Hutjena; this milestone completes it.
 - NEXA-M5-001, the school edge node.
@@ -122,5 +122,5 @@ Unit tests: `test_edge.py` (M2-009) and `test_edge_m5_003.py` (storage limit, re
 | Refresh policy | Section 6 |
 | Stale-content behaviour | Section 7 (new: age shown in answers and status) |
 | Local retrieval and reranking | Section 9 |
-| A disconnected school retrieves approved knowledge with provenance, deterministically | Test 1–2, pending on Hutjena |
-| Reconnecting does not corrupt or silently replace authoritative content | Test 3, pending on Hutjena (new: every refusal recorded) |
+| A disconnected school retrieves approved knowledge with provenance, deterministically | **Done:** 50/50 results with provenance; 10/10 identical on repeat and after restart |
+| Reconnecting does not corrupt or silently replace authoritative content | **Done:** same release, altered copy and unreachable core all refused or offline, all recorded, results 10/10 identical (new: every refusal recorded; integrity checked before version) |

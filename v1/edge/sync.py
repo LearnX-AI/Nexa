@@ -142,14 +142,16 @@ async def install(home: str, src_dir: str, key: bytes, school_id: str, probe: Op
         raise SyncError(f"package is for school {m.get('school_id')!r}, this server is {school_id!r}")
     if m.get("contains_learner_data") is not False:
         raise SyncError("package does not declare itself free of learner data")
+    # Integrity before anything else, so an altered package is reported as altered, whatever
+    # its version (NEXA-M5-003 Hutjena run: an altered copy was refused only as "not newer").
+    for name, f in m["files"].items():
+        p = os.path.join(src_dir, name)
+        if not os.path.exists(p) or file_sha256(p) != f["sha256"]:
+            raise SyncError(f"{name} is missing or does not match the manifest: altered or incomplete")
     cur = current_version(home)
     v = int(m["version"])
     if cur is not None and v <= cur and not allow_downgrade:
         raise SyncError(f"version {v} is not newer than the installed version {cur}")
-    for name, f in m["files"].items():
-        p = os.path.join(src_dir, name)
-        if not os.path.exists(p) or file_sha256(p) != f["sha256"]:
-            raise SyncError(f"{name} is missing or does not match the manifest")
     local_vectors, worst = False, None
     if probe is not None and m["probe"]["vectors"]:
         got = await probe(m["probe"]["texts"])
