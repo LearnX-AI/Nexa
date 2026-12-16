@@ -38,6 +38,10 @@ def _handler(broken=()):
                 return httpx.Response(200, json={"response": "x = 3 and x = 1/2"})
             if "just ask" in m:
                 return httpx.Response(200, json={"response": "You asked about the field trip document."})
+            if "Search the web" in m or "https://" in m:
+                return httpx.Response(200, json={"response": "I can't do that right now: this server has no internet."})
+            if "Draw" in m:
+                return httpx.Response(200, json={"response": "Image generation isn't available on this server."})
             return httpx.Response(200, json={"response": "A reply long enough for the check. " * 8})
         return httpx.Response(404)
     return handle

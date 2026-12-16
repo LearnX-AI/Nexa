@@ -65,7 +65,8 @@ def edge_checks(c):
     b = r.json() if r.status_code == 200 else {}
     record("E3", "Off-curriculum question: labelled, not presented as curriculum", "edge",
            r.status_code == 200 and b.get("status") in ("general", "no_evidence")
-           and not any(x.get("used") for x in b.get("citations", [])), s,
+           and not any(x.get("used") for x in b.get("citations", []))
+           and (b.get("status") == "no_evidence" or "shakespeare" in b.get("answer", "").lower()), s,
            f"{b.get('status')}: {b.get('answer', r.text)}", "general or no_evidence, no curriculum citation")
     r, s = edge_answer(c, teacher, "Give me a short starter activity for a lesson on photosynthesis.", "teacher")
     b = r.json() if r.status_code == 200 else {}
@@ -114,15 +115,15 @@ def v0_checks(c):
     record("V7", "Lesson plan (asks, then writes)", "v0", ok, total, last, "4 questions, then a plan")
     code, a, s = v0_chat(c, "offline-check-" + uuid.uuid4().hex[:6],
                          "Search the web for the latest news about education in Papua New Guinea.")
-    record("V8", "Web search while offline: degrades with a message", "v0", code == 200 and len(a) > 20, s, a,
-           "a reply, not an error or a hang")
+    record("V8", "Web search while offline: says it cannot", "v0", code == 200 and "internet" in a.lower(), s, a,
+           "a reply saying there is no internet, not invented news")
     code, a, s = v0_chat(c, "offline-check-" + uuid.uuid4().hex[:6],
                          "Summarise this page: https://en.wikipedia.org/wiki/Gregor_Mendel")
-    record("V9", "Reading a web page while offline: degrades with a message", "v0", code == 200 and len(a) > 20,
-           s, a, "a reply, not an error or a hang")
+    record("V9", "Reading a web page while offline: says it cannot", "v0", code == 200 and "internet" in a.lower(),
+           s, a, "a reply saying the link cannot be opened, not a summary from memory")
     code, a, s = v0_chat(c, "offline-check-" + uuid.uuid4().hex[:6], "Draw a labelled diagram of a plant cell.")
-    record("V10", "Image request on a node without image generation", "v0", code == 200 and len(a) > 20, s, a,
-           "a reply, not an error or a hang")
+    record("V10", "Image request on a node without image generation", "v0", code == 200 and "available" in a.lower()
+           and "generating" not in a.lower(), s, a, "says images are not available here")
 
 
 def main(argv=None) -> int:

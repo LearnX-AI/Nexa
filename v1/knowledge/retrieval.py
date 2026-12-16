@@ -46,6 +46,7 @@ from . import config
 from .access import RetrievalFilter
 from .authority import arbitrate, classify_claim
 from .benchmark.bm25 import tokenize
+from .embeddings import EmbeddingError, ModelChanged
 from .indexing import IndexManager, info_of
 from .store import lexical_text, stem
 
@@ -279,7 +280,17 @@ class Retriever:
         t = time.perf_counter()
         qvec: Optional[list[float]] = None
         if mode != "lexical":
-            qvec, _ = await self.index.embedder(rec.logical).embed_query(req.query, trace_id, expect=info_of(rec))
+            try:
+                qvec, _ = await self.index.embedder(rec.logical).embed_query(req.query, trace_id, expect=info_of(rec))
+            except EmbeddingError as exc:
+                # On a school node, the embedding model cannot be reached (NEXA-M5-002
+                # fallback): keyword search still finds the passages. Core NEXA keeps failing
+                # loudly (eval x15). A changed model is never worked around.
+                if not config.EDGE_MODE or isinstance(exc, ModelChanged) or mode == "vector" or not lexical_ok:
+                    raise
+                mode = "lexical"
+                explain.update(mode=mode, model_unavailable=True,
+                               degraded="embedding model unavailable: keyword search only")
             t = lap("embed", t)
         vec_rows = await store.query(rec.index_id, qvec, n, where=flt) if qvec is not None else []
         t = lap("vector", t)

@@ -1542,7 +1542,9 @@ SESSION_DOCUMENT_BUFFER: Dict[str, str] = {}
 
 
 IMAGE_RUNTIME_AVAILABLE = True
-IMAGE_FEATURE_ENABLED = True
+# NEXA_IMAGES=off on a school edge node: images come from the core's image
+# server, which a node cannot reach offline (NEXA-M5-002).
+IMAGE_FEATURE_ENABLED = os.environ.get("NEXA_IMAGES", "on").strip().lower() not in ("off", "0", "false", "no")
 
 IMAGE_DGX_URL = "http://100.92.95.83:9000"
 
@@ -2548,6 +2550,42 @@ def to_utc_datetime(iso_str: str) -> datetime.datetime:
 def escape_markdown(text: str) -> str:
     text = html.escape(text or "")
     return re.sub(r"([\\`*_{}\[\]()#+\-.!|>])", r"\\\1", text)
+
+
+_NET_STATE = {"at": 0.0, "up": True}
+
+
+def internet_available() -> bool:
+    """Whether this server can reach the internet; checked at most once a minute (NEXA-M5-002)."""
+    import socket
+    now = time.time()
+    if now - _NET_STATE["at"] > 60:
+        up = False
+        for host in ("1.1.1.1", "8.8.8.8"):
+            try:
+                socket.create_connection((host, 443), timeout=2).close()
+                up = True
+                break
+            except OSError:
+                continue
+        _NET_STATE.update(at=now, up=up)
+    return _NET_STATE["up"]
+
+
+def _model_responding() -> bool:
+    """Whether the local Ollama answers at all (NEXA-M5-002 fallback: say so plainly when it does not)."""
+    try:
+        return requests.get("http://127.0.0.1:11434/api/version", timeout=2).ok
+    except Exception:
+        return False
+
+
+OFFLINE_WEB_REPLY = ("I can't search the web right now: this server has no internet connection, so I can't "
+                     "look up current news or live information. I can still answer from your curriculum "
+                     "and from what I already know: ask me about a topic.")
+OFFLINE_LINK_REPLY = ("I can't open web links right now: this server has no internet connection. If you "
+                      "have the page saved as a PDF or Word file, attach it and I'll read it.")
+_URL_IN_TEXT = re.compile(r"https?://[^\s<>\"')]+", re.IGNORECASE)
 
 
 def looks_like_web_query(message: str) -> bool:
@@ -5126,6 +5164,13 @@ async def chat_endpoint(request: ChatRequest):
     record_chat_turn(session_id, "user", request.message)
     capture_user_fact(session_id, request.message)
     page_url = (request.url or "").strip()
+    if not page_url:
+        _m = _URL_IN_TEXT.search(request.message or "")
+        if _m:
+            page_url = _m.group(0).rstrip(".,;:")
+            if not internet_available():
+                return ChatResponse(response=OFFLINE_LINK_REPLY, session_id=session_id, access_role=access_role,
+                                    pdf_url=None, image_url=None, image_id=None, log_id=str(uuid.uuid4()))
     page_question = (request.question or "").strip() or (request.message or "").strip()
     # ---------- URL READING ----------
     if page_url:
@@ -5483,6 +5528,9 @@ async def chat_endpoint(request: ChatRequest):
                           f"{(drafted or '')[:240]!r}")
             else:
                 print("[answer] curriculum miss -> general knowledge")
+        if answer is None and looks_like_web_query(request.message) and not internet_available():
+            answer = OFFLINE_WEB_REPLY
+            print("[answer] web request while offline -> told the user")
         if answer is None:
             general_system = (
                 "You are Nexa, a knowledgeable educational assistant for PNG students. "
@@ -5503,8 +5551,10 @@ async def chat_endpoint(request: ChatRequest):
             if answer:
                 print("[answer] served from general knowledge with history")
         if answer is None:
-            answer = ("I could not answer that just now. Please rephrase the question, "
-                      "or name the topic you would like to explore.")
+            answer = ("I can't write an answer right now: NEXA's answer model is not responding. "
+                      "Please try again in a minute.") if not _model_responding() else (
+                     "I could not answer that just now. Please rephrase the question, "
+                     "or name the topic you would like to explore.")
         answer = strip_curriculum_meta(answer) or answer
         answer = wrap_bare_latex(answer)
         if "pdf" in lower_msg and (answer or "").strip():
@@ -5641,7 +5691,8 @@ def _generate_lesson_and_finish(message, access_role, source_text, topic, lower_
 def _handle_image_generation(request, session_id, pending_image_request, lower_msg, _finish):
     if not (IMAGE_RUNTIME_AVAILABLE and IMAGE_FEATURE_ENABLED):
         SESSION_PENDING_IMAGE.pop(session_id, None)
-        return _finish("Image generation is unavailable right now.")
+        return _finish("Image generation isn't available on this server. I can describe the diagram "
+                       "in words instead: tell me what it should show.")
 
     if pending_image_request:
         SESSION_PENDING_IMAGE.pop(session_id, None)

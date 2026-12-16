@@ -102,6 +102,19 @@ def test_misspelt_word_is_corrected_and_ambiguous_word_asks(mgr):
     assert not c.corrections and not c.ambiguous
 
 
+def test_names_are_not_corrected_to_short_terms(monkeypatch):
+    """NEXA-M5-002 offline run: 'Who wrote the play Romeo and Juliet?' became 'Homeo'."""
+    async def vocab(_):
+        return Counter({"homeo": 9, "photosynthesis": 9, "genes": 12})
+    monkeypatch.setattr(spelling, "_vocab", vocab)
+    c = asyncio.run(spelling.check(None, "Who wrote the play Romeo and Juliet?"))
+    assert not c.corrections
+    c = asyncio.run(spelling.check(None, "Explain Photosinthesis"))      # long subject terms still are
+    assert c.corrections == {"Photosinthesis": "Photosynthesis"}
+    c = asyncio.run(spelling.check(None, "Romeo genez"))                 # first word and lower case: as before
+    assert c.corrections.get("genez") == "genes"
+
+
 def test_answer_endpoint_spelling(mgr, monkeypatch, make_token, auth):
     m, pipe = mgr
     monkeypatch.setattr(embeddings, "_gateway", FakeGateway())

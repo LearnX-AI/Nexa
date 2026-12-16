@@ -538,3 +538,50 @@ def test_course_context_moves_a_matching_passage_up_but_keeps_the_other(backend,
                                                   context={"grades": [12]}), Where()))
     assert [x["chunk_id"] for x in ctx.results] == ["g12", "g11"]          # preferred, nothing excluded
     assert ctx.explain["context"] == {"grades": [12]}
+
+
+def test_embedding_model_down_degrades_to_keyword_search(gw, monkeypatch):
+    """NEXA-M5-002 fallback: with the model server down, keyword search still finds the passages,
+    and the answer is the passages with their citations, without waiting again to generate."""
+    from v1.knowledge import grounding
+
+    async def go():
+        s = InMemoryStore()
+        await _load(s)
+        idx = IndexManager(s, Registry())
+        real = idx.embedder
+
+        def broken(logical):
+            e = real(logical)
+
+            async def down(*a, **k):
+                raise embeddings.EmbeddingError("gateway 502: model server unreachable")
+            e.embed_query = down
+            return e
+        monkeypatch.setattr(idx, "embedder", broken)
+        with pytest.raises(embeddings.EmbeddingError):      # core NEXA: fails loudly (eval x15)
+            await Retriever(idx).retrieve(RetrievalRequest("photosynthesis", 3), _who("student"))
+        monkeypatch.setattr(config, "EDGE_MODE", True)       # a school node: keyword search
+        res = await Retriever(idx).retrieve(RetrievalRequest("photosynthesis", 3), _who("student"))
+        assert res.explain["mode"] == "lexical" and res.explain["model_unavailable"] and res.results
+
+        async def must_not_generate(*a, **k):
+            raise AssertionError("generation attempted with the model server down")
+        monkeypatch.setattr(grounding.GENERATION, "run", must_not_generate)
+        ans = await grounding.answer("What is photosynthesis?", res)
+        assert ans.status == "generation_unavailable" and ans.citations
+
+        # A changed embedding model is never worked around.
+        def changed(logical):
+            e = real(logical)
+
+            async def mc(*a, **k):
+                exc = embeddings.ModelChanged.__new__(embeddings.ModelChanged)
+                Exception.__init__(exc, "embedding model changed")
+                raise exc
+            e.embed_query = mc
+            return e
+        monkeypatch.setattr(idx, "embedder", changed)
+        with pytest.raises(embeddings.ModelChanged):
+            await Retriever(idx).retrieve(RetrievalRequest("photosynthesis", 3), _who("student"))
+    run(go())

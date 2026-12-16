@@ -134,11 +134,18 @@ async def check(index_mgr, question: str) -> Check:
     if not vocab:
         return out
     fixed = question
-    for w in dict.fromkeys(_WORD.findall(question)):
+    words = _WORD.findall(question)
+    first = words[0] if words else ""
+    for w in dict.fromkeys(words):
         lw = w.lower()
         if len(lw) < config.SPELL_MIN_LEN or not lw.isalpha() or _known(lw, vocab):
             continue
         cands = suggest(lw, vocab)
+        if len(cands) == 1 and w[0].isupper() and w != first and len(cands[0]) < 8:
+            # A capitalised word inside the question that is close only to a short term is a name
+            # (Romeo, Mendel, Hutjena), not a misspelt subject word: "Romeo" was once corrected to
+            # "Homeo" (NEXA-M5-002 offline run). Long subject terms ("Explain Photosinthesis") still are.
+            continue
         if len(cands) == 1:
             c = cands[0].capitalize() if w[0].isupper() else cands[0]
             out.corrections[w] = c

@@ -1,0 +1,31 @@
+"""v0 (main.py) on an offline school node (NEXA-M5-002): no invented live answers, links and images say
+they are unavailable, and a stopped model is named as the cause."""
+import os
+import re
+
+SRC = open(os.path.join(os.path.dirname(__file__), "..", "..", "main.py"), encoding="utf-8").read()
+
+
+def test_images_can_be_switched_off_per_server():
+    assert 'IMAGE_FEATURE_ENABLED = os.environ.get("NEXA_IMAGES", "on")' in SRC
+    assert "Image generation isn't available on this server" in SRC
+
+
+def test_links_in_the_message_are_read_or_refused_offline():
+    ns = {"re": re}
+    exec(SRC[SRC.index("_URL_IN_TEXT = "):SRC.index("\n", SRC.index("_URL_IN_TEXT = "))], ns)
+    m = ns["_URL_IN_TEXT"].search("Summarise this page: https://en.wikipedia.org/wiki/Gregor_Mendel.")
+    assert m and m.group(0).rstrip(".,;:") == "https://en.wikipedia.org/wiki/Gregor_Mendel"
+    body = SRC[SRC.index("_m = _URL_IN_TEXT.search"):][:600]
+    assert "internet_available()" in body and "OFFLINE_LINK_REPLY" in body
+
+
+def test_web_questions_offline_are_told_not_invented():
+    i = SRC.index("looks_like_web_query(request.message) and not internet_available()")
+    assert "OFFLINE_WEB_REPLY" in SRC[i:i + 200]
+    assert SRC.index("looks_like_web_query(request.message) and not internet_available()") < \
+        SRC.index('print("[answer] served from general knowledge with history")')
+
+
+def test_a_stopped_model_is_named():
+    assert "NEXA's answer model is not responding" in SRC and "def _model_responding" in SRC
