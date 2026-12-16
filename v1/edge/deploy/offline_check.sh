@@ -34,9 +34,11 @@ ask() {  # $1 = question; prints status and seconds
 RULES=("-d 127.0.0.0/8 -j ACCEPT" "-d 10.0.0.0/8 -j ACCEPT" "-d 100.64.0.0/10 -j ACCEPT" "-d 172.16.0.0/12 -j ACCEPT" "-j REJECT")
 undo_net() { for r in "${RULES[@]}"; do iptables -D OUTPUT $r 2>/dev/null; done; }
 for ((i=${#RULES[@]}-1; i>=0; i--)); do iptables -I OUTPUT ${RULES[$i]}; done
-( sleep 1800; for r in "${RULES[@]}"; do iptables -D OUTPUT $r 2>/dev/null; done ) >/dev/null 2>&1 &
+# The safety timer must not hold the run lock (fd 9), or the next run is refused for 30 minutes.
+( exec 9>&-; sleep 1800; for r in "${RULES[@]}"; do iptables -D OUTPUT $r 2>/dev/null; done ) >/dev/null 2>&1 &
 SAFETY=$!
-trap 'undo_net; kill $SAFETY 2>/dev/null; rm -f $GD/zz-m5-002.conf /etc/nexa-edge/models-m5-002.json; systemctl daemon-reload; systemctl start ollama; systemctl restart nexa-edge-gateway' EXIT
+stop_safety() { pkill -P "$SAFETY" 2>/dev/null; kill "$SAFETY" 2>/dev/null; }
+trap 'undo_net; stop_safety; rm -f $GD/zz-m5-002.conf /etc/nexa-edge/models-m5-002.json; systemctl daemon-reload; systemctl start ollama; systemctl restart nexa-edge-gateway' EXIT
 curl -s -m 5 -o /dev/null https://github.com && { log "internet still reachable: stopping"; exit 2; }
 log "internet cut (github unreachable); school network and SSH open"
 log "system: $(tr -d '\0' < /proc/device-tree/model 2>/dev/null), $(nvpmodel -q 2>/dev/null | head -1), models: $(ollama list 2>/dev/null | awk 'NR>1{print $1}' | paste -sd' ')"
@@ -85,6 +87,6 @@ else
 fi
 
 # ---- restore
-undo_net; kill $SAFETY 2>/dev/null
+undo_net; stop_safety
 curl -s -m 8 -o /dev/null -w "" https://github.com && log "internet restored"
 log "done. Reports: ls -t $OUT/nexa-offline-*.md"
