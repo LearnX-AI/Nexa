@@ -285,11 +285,35 @@ def rollback(home: str) -> int:
     return prev
 
 
+MIN_FREE_BYTES = int(os.environ.get("NEXA_EDGE_MIN_FREE_MB", "1024")) * 1024 * 1024
+
+
+def check_space(path: str, need: int) -> None:
+    """Storage limit (NEXA-M5-003): refuse before unpacking rather than fill the disk mid-install.
+    A node keeps two package versions (current and previous) and needs room for a third while
+    installing, plus a reserve for the models, logs and the operating system."""
+    os.makedirs(path, exist_ok=True)
+    free = shutil.disk_usage(path).free
+    if free < need + MIN_FREE_BYTES:
+        raise SyncError(f"not enough disk space: {free // 2**20} MB free, {(need + MIN_FREE_BYTES) // 2**20} MB "
+                        f"needed (package and a {MIN_FREE_BYTES // 2**20} MB reserve); the installed package is kept")
+
+
 async def install_bundle(home: str, bundle: str, key: bytes, school_id: str, probe: Optional[ProbeFn] = None,
                          reembed: Optional[EmbedFn] = None) -> Installed:
-    with tempfile.TemporaryDirectory(prefix="nexa-edge-") as tmp:
-        unpack(bundle, tmp)
-        return await install(home, tmp, key, school_id, probe, reembed=reembed)
+    """Every refusal is recorded in the sync log, so a package that did not replace the
+    served one is never silent (NEXA-M5-003)."""
+    try:
+        size = os.path.getsize(bundle)
+        check_space(home, 4 * size)               # unpacked copy, the new version, the index
+        check_space(tempfile.gettempdir(), 3 * size)
+        with tempfile.TemporaryDirectory(prefix="nexa-edge-") as tmp:
+            unpack(bundle, tmp)
+            return await install(home, tmp, key, school_id, probe, reembed=reembed)
+    except SyncError as exc:
+        _log(home, {"event": "refused", "bundle": os.path.basename(bundle), "reason": str(exc)[:300],
+                    "serving": current_version(home)})
+        raise
 
 
 async def pull(home: str, core_url: str, token: str, key: bytes, school_id: str,
