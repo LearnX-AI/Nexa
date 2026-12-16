@@ -585,3 +585,28 @@ def test_embedding_model_down_degrades_to_keyword_search(gw, monkeypatch):
         with pytest.raises(embeddings.ModelChanged):
             await Retriever(idx).retrieve(RetrievalRequest("photosynthesis", 3), _who("student"))
     run(go())
+
+
+def test_a_slow_embedding_model_on_a_node_falls_back_quickly(gw, monkeypatch):
+    """NEXA-M5-002: with Ollama stopped, the first offline run made a student wait 120 s for passages."""
+    async def go():
+        s = InMemoryStore()
+        await _load(s)
+        idx = IndexManager(s, Registry())
+        real = idx.embedder
+
+        def hung(logical):
+            e = real(logical)
+
+            async def never(*a, **k):
+                await asyncio.sleep(60)
+            e.embed_query = never
+            return e
+        monkeypatch.setattr(idx, "embedder", hung)
+        monkeypatch.setattr(config, "EDGE_MODE", True)
+        monkeypatch.setattr(config, "EDGE_EMBED_WAIT_S", 0.2)
+        t = asyncio.get_running_loop().time()
+        res = await Retriever(idx).retrieve(RetrievalRequest("photosynthesis", 3), _who("student"))
+        assert asyncio.get_running_loop().time() - t < 5
+        assert res.explain["mode"] == "lexical" and res.explain["model_unavailable"] and res.results
+    run(go())

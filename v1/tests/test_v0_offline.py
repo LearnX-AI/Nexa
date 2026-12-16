@@ -29,3 +29,13 @@ def test_web_questions_offline_are_told_not_invented():
 
 def test_a_stopped_model_is_named():
     assert "NEXA's answer model is not responding" in SRC and "def _model_responding" in SRC
+
+
+def test_what_did_i_just_ask_quotes_the_previous_question():
+    ns = {"re": re}
+    exec(SRC[SRC.index("_LAST_QUESTION_RE = "):SRC.index("_CONVERSATION_META_RE = ")], ns)
+    r = ns["_LAST_QUESTION_RE"]
+    assert r.search("What did I just ask you about?") and r.search("what was my last question")
+    assert not r.search("What did Darwin say about finches?")
+    body = SRC[SRC.index("def answer_about_conversation"):SRC.index("def answer_from_curriculum")]
+    assert "_LAST_QUESTION_RE.search" in body and "You asked:" in body

@@ -36,6 +36,7 @@ which is not always score order.
 """
 from __future__ import annotations
 
+import asyncio
 import math
 import re
 import time
@@ -281,7 +282,14 @@ class Retriever:
         qvec: Optional[list[float]] = None
         if mode != "lexical":
             try:
-                qvec, _ = await self.index.embedder(rec.logical).embed_query(req.query, trace_id, expect=info_of(rec))
+                embed = self.index.embedder(rec.logical).embed_query(req.query, trace_id, expect=info_of(rec))
+                if config.EDGE_MODE and lexical_ok and mode != "vector":
+                    try:
+                        qvec, _ = await asyncio.wait_for(embed, timeout=config.EDGE_EMBED_WAIT_S)
+                    except asyncio.TimeoutError:
+                        raise EmbeddingError(f"no embedding within {config.EDGE_EMBED_WAIT_S:.0f} s") from None
+                else:
+                    qvec, _ = await embed
             except EmbeddingError as exc:
                 # On a school node, the embedding model cannot be reached (NEXA-M5-002
                 # fallback): keyword search still finds the passages. Core NEXA keeps failing

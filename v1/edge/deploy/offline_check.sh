@@ -27,7 +27,7 @@ ask() {  # $1 = question; prints status and seconds
   curl -s -m 400 -o /tmp/nexa-ask.json -w "%{time_total}" -X POST http://127.0.0.1:8103/v1/knowledge/answer \
     -H "Authorization: Bearer $T" -H "Content-Type: application/json" -d "{\"question\": \"$1\", \"audience\": \"student\"}" \
     > /tmp/nexa-ask.time
-  echo "status=$($PY -c 'import json;d=json.load(open("/tmp/nexa-ask.json"));print(d.get("status"), "citations", sum(1 for c in d.get("citations",[]) if c.get("used")))' 2>/dev/null) seconds=$(cat /tmp/nexa-ask.time)"
+  echo "status=$($PY -c 'import json;d=json.load(open("/tmp/nexa-ask.json"));c=d.get("citations",[]);print(d.get("status"), "passages", len(c), "cited", sum(1 for x in c if x.get("used")))' 2>/dev/null) seconds=$(cat /tmp/nexa-ask.time)"
 }
 
 # ---- cut the internet (school network, tailnet and local traffic stay open)

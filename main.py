@@ -1159,6 +1159,9 @@ _CONVERSATION_META_PHRASES = (
 )
 
 
+_LAST_QUESTION_RE = re.compile(
+    r"\bwhat (did|have) i (just |last )?(ask|asked|say|said)\b|\bwhat was my (last|previous) (question|message)\b",
+    re.IGNORECASE)
 _CONVERSATION_META_RE = re.compile(
     r"\bwhat (did|have|was|were) (i|we) (just |last |first |earlier |previously )?"
     r"(ask|asked|say|said|talk|talking|discuss|discussing|doing|asking)\b"
@@ -1177,6 +1180,15 @@ def is_conversation_meta_question(message: str) -> bool:
 def answer_about_conversation(message: str, session_id: str, access_role: str) -> str:
     """Answer using the session transcript itself: 'what was my first question',
     'summarize what we discussed'."""
+    # "What did I just ask?" / "what was my last question?": the answer is the previous
+    # question itself, quoted, not a model's reading of the transcript (which answered
+    # "You asked me what we were discussing" in the NEXA-M5-002 offline run).
+    if _LAST_QUESTION_RE.search(message or ""):
+        earlier = [t.get("content", "").strip() for t in SESSION_CHAT_HISTORY.get(session_id, [])[:-1]
+                   if t.get("role") == "user" and (t.get("content") or "").strip()]
+        if earlier:
+            q = earlier[-1] if len(earlier[-1]) <= 300 else earlier[-1][:297] + "..."
+            return f'You asked: "{q}"'
     transcript = get_recent_turns_text(session_id, n=20)
     if not transcript or not (LANGCHAIN_AVAILABLE and llm is not None):
         return ""
