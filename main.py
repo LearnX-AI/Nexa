@@ -4045,6 +4045,10 @@ def normalize_lesson_plan_format(answer: str, request_message: str) -> str:
     title_match = re.search(r"^#\s+(.+)$", draft, flags=re.MULTILINE)
     title = title_match.group(1).strip() if title_match else (
         topic if topic != default_value else "Lesson Plan")
+    # "# Lesson Title: Understanding the Digestive System" -> "# Understanding the Digestive System"
+    # (Hutjena demo check, 17 Dec 2026). A bare label with nothing after it falls back to the topic.
+    title = re.sub(r"^\W*(?:lesson\s+(?:plan\s+)?title|lesson\s+plan|title)\s*[:\-\u2013\u2014]\s*\**\s*", "", title,
+                   flags=re.IGNORECASE).strip(" *_") or (topic if topic != default_value else "Lesson Plan")
 
     def block(key: str, fallback: str) -> str:
         return pick_section(sections, key) or fallback

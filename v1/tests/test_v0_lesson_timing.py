@@ -59,3 +59,25 @@ def test_no_materials_section():
     body = SRC[start:SRC.index("GENERATION_DISCLAIMER = (")]
     assert "## Materials" not in body
     assert "## Materials" not in SRC
+
+
+def _normalize():
+    ns = {"re": re}
+    s = SRC.index("def strip_output_format_noise")
+    exec(SRC[s:SRC.index("\ndef ", s + 10)], ns)
+    exec(SRC[SRC.index("def _is_lesson_request"):SRC.index("GENERATION_DISCLAIMER = (")], ns)
+    return ns["normalize_lesson_plan_format"]
+
+
+def test_the_title_has_no_label():
+    norm = _normalize()
+    ask = "Create a lesson plan on the digestive system for Grade 11 in Biology lasting 40 minutes"
+    for head in ("# Lesson Title: Understanding the Digestive System",
+                 "# **Lesson Title:** Understanding the Digestive System",
+                 "# Lesson Plan: Understanding the Digestive System",
+                 "# Title - Understanding the Digestive System",
+                 "# Understanding the Digestive System"):
+        out = norm(head + "\n## Overview\nDigestion.\n", ask)
+        assert out.splitlines()[0] == "# Understanding the Digestive System", (head, out.splitlines()[0])
+    assert norm("# Lesson Title:\n## Overview\nx\n", ask).splitlines()[0].startswith("# ")
+    assert "Lesson Title" not in norm("# Lesson Title:\n## Overview\nx\n", ask).splitlines()[0]
