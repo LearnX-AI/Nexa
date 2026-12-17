@@ -92,3 +92,18 @@ def test_offline_retrieval_is_deterministic(school_node):
     r = c.post("/v1/knowledge/query", headers=_h(["student"]), json={"query": "DNA copied cell cycle",
                                                                       "top_k": 3}).json()["results"]
     assert r and all(x["provenance"].get("source_id") and x["provenance"].get("version_id") for x in r)
+
+
+def test_a_package_damaged_in_its_compressed_data_is_refused_and_recorded(tmp_path, home):
+    v1 = _build(tmp_path, corpus(), 1)[0]
+    asyncio.run(sync.install_bundle(home, v1.bundle, KEY, "pomnsoe", _probe))
+    data = bytearray(open(v1.bundle, "rb").read())
+    for i in range(20, len(data) - 20, max(1, len(data) // 40)):      # many positions: header, data, trailer
+        bad = tmp_path / f"bad-{i}.tar.gz"
+        d = bytearray(data)
+        d[i] ^= 0xFF
+        bad.write_bytes(bytes(d))
+        with pytest.raises(sync.SyncError):
+            asyncio.run(sync.install_bundle(home, str(bad), KEY, "pomnsoe", _probe))
+    assert sync.current_version(home) == 1
+    assert all(e["serving"] == 1 for e in _log(home) if e["event"] == "refused")

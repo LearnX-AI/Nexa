@@ -40,12 +40,14 @@ Conflict and update rules after reconnection:
 from __future__ import annotations
 
 import datetime as dt
+import gzip
 import json
 import math
 import os
 import shutil
 import sqlite3
 import tarfile
+import zlib
 import tempfile
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Optional
@@ -100,11 +102,17 @@ def _write_atomic(path: str, text: str) -> None:
 
 
 def unpack(bundle: str, into: str) -> str:
-    with tarfile.open(bundle, "r:*") as tar:
-        for m in tar.getmembers():
-            if not m.isfile() or "/" in m.name or m.name.startswith("."):
-                raise SyncError(f"unexpected entry in bundle: {m.name}")
-        tar.extractall(into)  # names checked above: flat, regular files only
+    """A bundle damaged on the way (a changed byte in the compressed data) can fail to
+    unpack before any hash is checked; that is a refusal like any other, not a crash
+    (CI, Python 3.10: tarfile.ReadError 'invalid distance too far back')."""
+    try:
+        with tarfile.open(bundle, "r:*") as tar:
+            for m in tar.getmembers():
+                if not m.isfile() or "/" in m.name or m.name.startswith("."):
+                    raise SyncError(f"unexpected entry in bundle: {m.name}")
+            tar.extractall(into)  # names checked above: flat, regular files only
+    except (tarfile.TarError, EOFError, zlib.error, gzip.BadGzipFile) as exc:
+        raise SyncError(f"the package file is damaged or incomplete and cannot be unpacked ({exc})") from None
     return into
 
 
