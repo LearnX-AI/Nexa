@@ -233,6 +233,24 @@
       "note": "Clarifying questions as session state of the M4 agent.",
       "milestone": "M4"
     },
+    "_model_responding": {
+      "decision": "replace",
+      "v1": "v1/model_gateway/main.py",
+      "note": "Names a stopped answer model as the cause of a failed answer (NEXA-M5-002); v1 has gateway health and circuit state.",
+      "milestone": "M5"
+    },
+    "looks_like_web_query": {
+      "decision": "replace",
+      "v1": "v1/knowledge/general.py",
+      "note": "Detects requests for live web information, so an offline server says it cannot search (NEXA-M5-002).",
+      "milestone": "M5"
+    },
+    "internet_available": {
+      "decision": "replace",
+      "v1": "v1/edge/web.py",
+      "note": "Whether the server can reach the internet, so web search and links say so offline instead of inventing (NEXA-M5-002).",
+      "milestone": "M5"
+    },
     "ground_lesson_spec": {
       "decision": "replace",
       "v1": "v1/agent_runtime/agents/nexa-lesson-planner.json",
