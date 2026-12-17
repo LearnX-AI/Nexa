@@ -170,6 +170,27 @@ IN_FLIGHT: dict[str, Any] = {}   # cache key -> future of the answer being writt
 COUNTS: dict[str, collections.Counter] = {"routes": collections.Counter(), "statuses": collections.Counter()}
 
 
+def package_age(manifest: Optional[dict]) -> Optional[dict]:
+    """How old the school's copy is (NEXA-M5-003). None without a package."""
+    import datetime as _dt
+    built = (manifest or {}).get("created_at")
+    if not built:
+        return None
+    try:
+        when = _dt.datetime.fromisoformat(built.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    days = (_dt.datetime.now(_dt.timezone.utc) - when).days
+    return {"built": built[:10], "age_days": days, "stale": days > config.EDGE_STALE_DAYS}
+
+
+def stale_note(age: Optional[dict]) -> Optional[str]:
+    if not age or not age["stale"]:
+        return None
+    return (f"This school's copy of the curriculum was last updated on {age['built']} ({age['age_days']} days ago). "
+            "Newer material may exist: check with your teacher.")
+
+
 async def forward_answer(body: dict[str, Any], principal: Principal, trace_id: str) -> Optional[dict]:
     """Ask core NEXA to write the answer (its larger model). None when the core
     is unreachable, slow or refuses: the caller answers locally."""
@@ -226,8 +247,9 @@ def install_edge(app, store_of) -> None:
         from .sync import history
         st = store_of()
         m = (st.manifest() if hasattr(st, "manifest") else None) or {}
-        return {"school_id": config.EDGE_SCHOOL_ID, "package": {k: m.get(k) for k in
-                                                                ("version", "created_at", "stats", "index")},
+        return {"school_id": config.EDGE_SCHOOL_ID, "package": {**{k: m.get(k) for k in
+                                                                   ("version", "created_at", "stats", "index")},
+                                                                **(package_age(m) or {})},
                 "answer_route": config.EDGE_ANSWER_ROUTE, "core_url": config.EDGE_CORE_URL or None,
                 "cache": {"entries": len(CACHE._d), "hits": CACHE.hits, "misses": CACHE.misses},
                 "generation": _gen_stats(),

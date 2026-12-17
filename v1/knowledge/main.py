@@ -297,6 +297,17 @@ async def answer(req: AnswerRequest, request: Request, principal: Principal = De
     trace_id = _trace(request)
     manifest = INDEX.store.manifest() if hasattr(INDEX.store, "manifest") else None
     version = (manifest or {}).get("version")
+    age = edge_web.package_age(manifest)
+
+    def _aged(body: dict) -> dict:
+        """Stale-content behaviour (NEXA-M5-003): the answer says how old the school's copy is."""
+        if age:
+            body.setdefault("x_nexa", {}).update(package_built=age["built"], package_age_days=age["age_days"],
+                                                 package_stale=age["stale"])
+            note = edge_web.stale_note(age)
+            if note and body.get("citations") and note not in (body.get("notes") or []):
+                body["notes"] = list(body.get("notes") or []) + [note]
+        return body
     scope = json.dumps(req.model_dump(include={"filters", "context", "audience", "top_k"}, exclude_none=True),
                        sort_keys=True)
     key = edge_web.CACHE.key(version, principal, req.question, req.general, scope)
@@ -305,7 +316,7 @@ async def answer(req: AnswerRequest, request: Request, principal: Principal = De
         body = json.loads(json.dumps(hit))
         body.setdefault("x_nexa", {}).update(trace_id=trace_id, route="cache", package_version=version)
         edge_web.COUNTS["routes"]["cache"] += 1
-        return body
+        return _aged(body)
     # Single flight: the same new question asked by several students at once is
     # answered once; the others wait for that answer instead of queueing their own.
     pending = edge_web.IN_FLIGHT.get(key)
@@ -313,7 +324,7 @@ async def answer(req: AnswerRequest, request: Request, principal: Principal = De
         shared = json.loads(json.dumps(await asyncio.shield(pending)))
         shared.setdefault("x_nexa", {}).update(trace_id=trace_id, route="shared", package_version=version)
         edge_web.COUNTS["routes"]["shared"] += 1
-        return shared
+        return _aged(shared)
     fut = asyncio.get_running_loop().create_future()
     edge_web.IN_FLIGHT[key] = fut
     try:
@@ -326,7 +337,7 @@ async def answer(req: AnswerRequest, request: Request, principal: Principal = De
         edge_web.COUNTS["statuses"][body.get("status")] += 1
         edge_web.CACHE.put(key, body)
         fut.set_result(body)
-        return body
+        return _aged(json.loads(json.dumps(body)))
     except BaseException as exc:
         if not fut.done():
             fut.set_exception(exc)

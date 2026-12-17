@@ -40,12 +40,14 @@ Conflict and update rules after reconnection:
 from __future__ import annotations
 
 import datetime as dt
+import gzip
 import json
 import math
 import os
 import shutil
 import sqlite3
 import tarfile
+import zlib
 import tempfile
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Optional
@@ -100,11 +102,17 @@ def _write_atomic(path: str, text: str) -> None:
 
 
 def unpack(bundle: str, into: str) -> str:
-    with tarfile.open(bundle, "r:*") as tar:
-        for m in tar.getmembers():
-            if not m.isfile() or "/" in m.name or m.name.startswith("."):
-                raise SyncError(f"unexpected entry in bundle: {m.name}")
-        tar.extractall(into)  # names checked above: flat, regular files only
+    """A bundle damaged on the way (a changed byte in the compressed data) can fail to
+    unpack before any hash is checked; that is a refusal like any other, not a crash
+    (CI, Python 3.10: tarfile.ReadError 'invalid distance too far back')."""
+    try:
+        with tarfile.open(bundle, "r:*") as tar:
+            for m in tar.getmembers():
+                if not m.isfile() or "/" in m.name or m.name.startswith("."):
+                    raise SyncError(f"unexpected entry in bundle: {m.name}")
+            tar.extractall(into)  # names checked above: flat, regular files only
+    except (tarfile.TarError, EOFError, zlib.error, gzip.BadGzipFile) as exc:
+        raise SyncError(f"the package file is damaged or incomplete and cannot be unpacked ({exc})") from None
     return into
 
 
@@ -142,14 +150,16 @@ async def install(home: str, src_dir: str, key: bytes, school_id: str, probe: Op
         raise SyncError(f"package is for school {m.get('school_id')!r}, this server is {school_id!r}")
     if m.get("contains_learner_data") is not False:
         raise SyncError("package does not declare itself free of learner data")
+    # Integrity before anything else, so an altered package is reported as altered, whatever
+    # its version (NEXA-M5-003 Hutjena run: an altered copy was refused only as "not newer").
+    for name, f in m["files"].items():
+        p = os.path.join(src_dir, name)
+        if not os.path.exists(p) or file_sha256(p) != f["sha256"]:
+            raise SyncError(f"{name} is missing or does not match the manifest: altered or incomplete")
     cur = current_version(home)
     v = int(m["version"])
     if cur is not None and v <= cur and not allow_downgrade:
         raise SyncError(f"version {v} is not newer than the installed version {cur}")
-    for name, f in m["files"].items():
-        p = os.path.join(src_dir, name)
-        if not os.path.exists(p) or file_sha256(p) != f["sha256"]:
-            raise SyncError(f"{name} is missing or does not match the manifest")
     local_vectors, worst = False, None
     if probe is not None and m["probe"]["vectors"]:
         got = await probe(m["probe"]["texts"])
@@ -285,11 +295,35 @@ def rollback(home: str) -> int:
     return prev
 
 
+MIN_FREE_BYTES = int(os.environ.get("NEXA_EDGE_MIN_FREE_MB", "1024")) * 1024 * 1024
+
+
+def check_space(path: str, need: int) -> None:
+    """Storage limit (NEXA-M5-003): refuse before unpacking rather than fill the disk mid-install.
+    A node keeps two package versions (current and previous) and needs room for a third while
+    installing, plus a reserve for the models, logs and the operating system."""
+    os.makedirs(path, exist_ok=True)
+    free = shutil.disk_usage(path).free
+    if free < need + MIN_FREE_BYTES:
+        raise SyncError(f"not enough disk space: {free // 2**20} MB free, {(need + MIN_FREE_BYTES) // 2**20} MB "
+                        f"needed (package and a {MIN_FREE_BYTES // 2**20} MB reserve); the installed package is kept")
+
+
 async def install_bundle(home: str, bundle: str, key: bytes, school_id: str, probe: Optional[ProbeFn] = None,
                          reembed: Optional[EmbedFn] = None) -> Installed:
-    with tempfile.TemporaryDirectory(prefix="nexa-edge-") as tmp:
-        unpack(bundle, tmp)
-        return await install(home, tmp, key, school_id, probe, reembed=reembed)
+    """Every refusal is recorded in the sync log, so a package that did not replace the
+    served one is never silent (NEXA-M5-003)."""
+    try:
+        size = os.path.getsize(bundle)
+        check_space(home, 4 * size)               # unpacked copy, the new version, the index
+        check_space(tempfile.gettempdir(), 3 * size)
+        with tempfile.TemporaryDirectory(prefix="nexa-edge-") as tmp:
+            unpack(bundle, tmp)
+            return await install(home, tmp, key, school_id, probe, reembed=reembed)
+    except SyncError as exc:
+        _log(home, {"event": "refused", "bundle": os.path.basename(bundle), "reason": str(exc)[:300],
+                    "serving": current_version(home)})
+        raise
 
 
 async def pull(home: str, core_url: str, token: str, key: bytes, school_id: str,
