@@ -980,7 +980,7 @@ _LESSON_FROM_TEXT_SYSTEM = (
     "or closing remark. Begin with the # title and nothing else.\n\n"
     "Structure (clean Markdown):\n"
     "# [Lesson Title]\n## Overview\n## Learning Objectives\n## Key Concepts and Vocabulary\n"
-    "## Materials\n## Lesson Structure\n### Introduction / Engagement\n"
+    "## Lesson Structure\n### Introduction / Engagement\n"
     "### Direct Instruction / Explanation\n### Guided Practice\n### Independent Practice\n"
     "### Closure / Consolidation\n## Differentiation\n## Assessment\n"
     "## Extension and Homework\n## Teacher Notes\n\n"
@@ -1693,7 +1693,7 @@ _GROUNDED_LESSON_SYSTEM = (
     "or closing remark. Begin with the # title and nothing else.\n\n"
     "Structure (clean Markdown):\n"
     "# [Lesson Title]\n## Overview\n## Learning Objectives\n## Key Concepts and Vocabulary\n"
-    "## Materials\n## Lesson Structure\n### Introduction / Engagement\n"
+    "## Lesson Structure\n### Introduction / Engagement\n"
     "### Direct Instruction / Explanation\n### Guided Practice\n### Independent Practice\n"
     "### Closure / Consolidation\n## Differentiation\n## Assessment\n"
     "## Extension and Homework\n## Teacher Notes\n\n"
@@ -1734,7 +1734,7 @@ _DIRECT_LESSON_SYSTEM = (
     "- Never address the user by name. Begin with the # title and nothing else.\n\n"
     "Structure:\n"
     "# [Lesson Title]\n## Overview\n## Learning Objectives\n## Key Concepts and Vocabulary\n"
-    "## Materials\n## Lesson Structure\n### Introduction / Engagement\n"
+    "## Lesson Structure\n### Introduction / Engagement\n"
     "### Direct Instruction / Explanation\n### Guided Practice\n### Independent Practice\n"
     "### Closure / Consolidation\n## Differentiation\n## Assessment\n"
     "## Extension and Homework\n## Teacher Notes\n\n"
@@ -3967,6 +3967,52 @@ def extract_lesson_body(md: str) -> str:
     nxt = re.search(r"^##\s+\S", rest, flags=re.MULTILINE)
     return (rest[:nxt.start()] if nxt else rest).strip()
 
+_STAGE_TIME_RE = re.compile(r"(\d+)(?:\s*[-\u2013]\s*(\d+))?(\s*)(minutes|minute|mins|min)\b", re.IGNORECASE)
+
+
+def fit_lesson_timings(body: str, total) -> str:
+    """Make the stage times add up to the lesson length the teacher asked for.
+
+    The model's stage estimates often miss the total (Hutjena demo check, 17 Dec 2026: a 40-minute
+    request came back as 5 + 15 + 10 + 10 + 5 = 45). Each stage keeps its share of the lesson, and the
+    rounding difference goes to the longest stage. A stage's time is the first one in its ### heading or
+    the three lines under it; a table flow uses the first time in each row."""
+    if not body or not total or total < 10:
+        return body
+    lines = body.split("\n")
+    units = []  # (line index, match) of each stage's time
+    stage_starts = [i for i, ln in enumerate(lines) if ln.lstrip().startswith("###")]
+    if len(stage_starts) >= 2:
+        for k, start in enumerate(stage_starts):
+            end = stage_starts[k + 1] if k + 1 < len(stage_starts) else len(lines)
+            for i in range(start, min(end, start + 4)):
+                m = _STAGE_TIME_RE.search(lines[i])
+                if m:
+                    units.append((i, m))
+                    break
+    else:
+        for i, ln in enumerate(lines):
+            if ln.lstrip().startswith("|") and not re.match(r"^\s*\|[\s:|-]+\|?\s*$", ln):
+                m = _STAGE_TIME_RE.search(ln)
+                if m:
+                    units.append((i, m))
+    if len(units) < 2:
+        return body
+    times = [int(m.group(2) or m.group(1)) for _, m in units]
+    current = sum(times)
+    if current == total or current <= 0:
+        return body
+    new = [max(1, round(t * total / current)) for t in times]
+    new[new.index(max(new))] += total - sum(new)
+    if min(new) < 1:
+        return body
+    for (i, m), n in zip(units, new):
+        ln = lines[i]
+        lines[i] = ln[:m.start()] + f"{n}{m.group(3) or ' '}{m.group(4)}" + ln[m.end():]
+    print(f"[lesson] stage times {times} -> {new} to fit {total} minutes")
+    return "\n".join(lines)
+
+
 def normalize_lesson_plan_format(answer: str, request_message: str) -> str:
     if not _is_lesson_request(request_message):
         return answer
@@ -3984,6 +4030,8 @@ def normalize_lesson_plan_format(answer: str, request_message: str) -> str:
     m = re.search(r"(\d+)", duration_text)
     if m:
         total = int(m.group(1))
+        if re.search(r"\b(?:hours?|hrs?)\b", duration_text, flags=re.IGNORECASE):
+            total *= 60
     if total and total >= 10:
         intro = max(3, round(total * 0.12))
         direct = max(8, round(total * 0.30))
@@ -4025,11 +4073,8 @@ def normalize_lesson_plan_format(answer: str, request_message: str) -> str:
             "- Show understanding in a short check for learning"),
         "\n## Key Concepts and Vocabulary\n" + block(
             "vocabulary", "- Key terms for this topic, with a short definition for each"),
-        "\n## Materials\n" + block(
-            "materials",
-            "- Whiteboard or slides\n- Markers or pen\n- Student workbook or handout\n"
-            "- Any demonstration items or digital resources"),
-        "\n## Lesson Flow\n" + (extract_lesson_body(draft) or default_flow),
+        "\n## Lesson Flow\n" + fit_lesson_timings(extract_lesson_body(draft), total) if extract_lesson_body(draft)
+        else "\n## Lesson Flow\n" + default_flow,
         "\n## Assessment\n" + block(
             "assessment",
             "- Formative: questioning, quick recap, or mini whiteboard check\n"
@@ -4047,7 +4092,7 @@ def normalize_lesson_plan_format(answer: str, request_message: str) -> str:
         "\n## Teacher Notes\n" + block(
             "notes",
             "- Common misconceptions to watch for\n- Pacing and classroom management tips\n"
-            "- Materials, safety notes, or reminders"),
+            "- Safety notes or reminders"),
     ]
 
     return "\n".join(p.strip() for p in parts if p and p.strip())
