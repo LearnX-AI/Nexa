@@ -233,6 +233,12 @@
       "note": "Clarifying questions as session state of the M4 agent.",
       "milestone": "M4"
     },
+    "fit_lesson_timings": {
+      "decision": "replace",
+      "v1": "v1/agent_runtime/agents/nexa-lesson-planner.json",
+      "note": "Fits the lesson plan's stage times to the requested lesson length; M4 agent output check.",
+      "milestone": "M4"
+    },
     "ground_lesson_spec": {
       "decision": "replace",
       "v1": "v1/agent_runtime/agents/nexa-lesson-planner.json",
