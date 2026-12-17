@@ -15,6 +15,24 @@ ENVF=/etc/nexa-edge/edge.env
 HOME_DIR=/var/lib/nexa-edge
 RUN_AS="${NEXA_EDGE_USER:-nvidia}"
 
+echo "== network (NEXA-M5-001 section 7)"
+# A school node needs a fixed address and a gateway. Sogeri (14 Dec 2026): a DHCP-only connection with no
+# DHCP server restarted itself over 100 times and dropped the node off the network; with no gateway the node
+# could not answer anyone outside its own subnet.
+if ! ip route | grep -q '^default '; then
+  echo "This node has no default route (gateway). Set a static address, gateway and DNS first, for example:"
+  echo "  sudo nmcli con mod \"<connection>\" ipv4.method manual ipv4.addresses <ip>/24 ipv4.gateway <gateway> ipv4.dns <dns>"
+  if [ "${NEXA_EDGE_ALLOW_NO_GATEWAY:-0}" != 1 ]; then echo "Stopping (NEXA_EDGE_ALLOW_NO_GATEWAY=1 to install anyway)."; exit 2; fi
+fi
+if command -v nmcli >/dev/null; then
+  DEV=$(ip route | awk '/^default /{print $5; exit}')
+  CON=$(nmcli -t -f NAME,DEVICE con show --active | awk -F: -v d="$DEV" '$2==d{print $1; exit}')
+  if [ -n "$CON" ] && [ "$(nmcli -g ipv4.method con show "$CON")" != manual ]; then
+    echo "WARNING: connection '$CON' gets its address by DHCP. School networks often have no DHCP server for the"
+    echo "         node: set ipv4.method manual with a fixed address, gateway and DNS (NEXA-M5-001 section 7)."
+  fi
+fi
+
 echo "== code -> $APP"
 mkdir -p "$APP" "$HOME_DIR" /etc/nexa-edge
 rm -rf "$APP/v1.new" && cp -a "$SRC/v1" "$APP/v1.new" && rm -rf "$APP/v1" && mv "$APP/v1.new" "$APP/v1"

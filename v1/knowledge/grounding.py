@@ -477,6 +477,11 @@ async def answer(question: str, result: RetrievalResult, audience: str = "studen
         return await _no_evidence(question, ev, audience, trace_id, allow_general,
                                   "no approved passage matched the question", notes=["no curriculum model call"])
     context, used = build_context(result)
+    if result.explain.get("model_unavailable"):
+        # The model server is down (retrieval already waited for it): do not wait again
+        # to generate. The passages and their citations are the answer (NEXA-M5-002).
+        return GroundedAnswer(status="generation_unavailable", answer=FALLBACK_GENERATION, confidence="none",
+                              evidence=ev, citations=_citations(used, result, Integrity(), {}))
     msgs = [
         {"role": "system", "content": SYSTEM_PROMPT + " " + AUDIENCE.get(audience, AUDIENCE["student"])},
         {"role": "user", "content": f"Sources:\n{context}\n\nQuestion: {question}"},

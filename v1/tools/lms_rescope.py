@@ -20,6 +20,11 @@ Apply, then the same command again shows nothing left to move. To undo, run
 it with the schools swapped.
 
     ... --apply --out ~/nexa-evidence/m4-004
+
+National (every school): --to-school national publishes the items as national
+content, so every school's users and every school's edge package get them,
+the old school included. Undo with --from-school national --to-school <school>.
+Publishing nationally is also a publication decision: record the approval.
 """
 from __future__ import annotations
 
@@ -34,6 +39,7 @@ import time
 from typing import Any, Callable, Optional
 
 CONTRACT = "nexa.lms-sync/1.0"
+NATIONAL = "national"
 BATCH = 50
 
 
@@ -57,11 +63,17 @@ def plan(items: list[dict[str, Any]], get_event: Callable[[str], Optional[dict[s
             skipped["not active"] += 1
         elif p is None:
             skipped["last event not readable"] += 1
+        elif (p.get("event") or {}).get("op") != "upsert":
+            skipped["not an upsert"] += 1
+        elif from_school == NATIONAL:
+            if ((p.get("event") or {}).get("item") or {}).get("scope") != NATIONAL:
+                skipped["not national"] += 1
+            else:
+                movable[it["item_key"]] = (it, p)
+        elif ((p.get("event") or {}).get("item") or {}).get("scope") == NATIONAL:
+            skipped["already national"] += 1
         elif p.get("school_id") != from_school:
             skipped[f"school is {p.get('school_id')}"] += 1
-        elif (p.get("event") or {}).get("op") != "upsert" or \
-                ((p.get("event") or {}).get("item") or {}).get("scope") == "national":
-            skipped["not a school-scoped upsert"] += 1
         else:
             movable[it["item_key"]] = (it, p)
     # Identical content is stored once and shared by the items that have it.
@@ -77,9 +89,11 @@ def plan(items: list[dict[str, Any]], get_event: Callable[[str], Optional[dict[s
             continue
         ev = p.get("event") or {}
         h = hashlib.sha256(f"{ev.get('event_id')}|{to_school}".encode()).hexdigest()[:16]
-        replay = dict(ev, event_id=f"rescope-{stamp}-{h}", occurred_at=now.isoformat())
+        item = dict(ev.get("item") or {}, scope=NATIONAL if to_school == NATIONAL else "school")
+        replay = dict(ev, item=item, event_id=f"rescope-{stamp}-{h}", occurred_at=now.isoformat())
         s = dict(p.get("site") or {})
-        s["school_id"] = to_school
+        if to_school != NATIONAL:
+            s["school_id"] = to_school
         skey = s.get("site_id", "?")
         grp = by_site.setdefault(skey, {"site": s, "events": []})
         grp["events"].append(replay)
@@ -111,8 +125,9 @@ def main(argv=None) -> int:
     import httpx
 
     from v1.identity.tokens import issue_token
+    extra = {} if a.to_school == NATIONAL else {"school_id": a.to_school}
     h = {"Authorization": "Bearer " + issue_token("ops:lms-rescope", ["platform_admin"], "user", 3600,
-                                                  extra={"school_id": a.to_school})}
+                                                  extra=extra)}
     c = httpx.Client(base_url=a.url.rstrip("/"), headers=h, timeout=600)
     r = c.get("/v1/knowledge/lms/items", params={"state": "active", **({"site_id": a.site} if a.site else {})})
     if r.status_code != 200:
