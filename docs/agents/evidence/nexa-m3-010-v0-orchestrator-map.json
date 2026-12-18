@@ -501,6 +501,12 @@
       "v1": null,
       "note": "v0 web page; clients are the Moodle plugin and EduNeX apps."
     },
+    "POST /api/session": {
+      "decision": "replace",
+      "v1": "v1/identity/assertion.py",
+      "note": "Exchanges the school LMS's signed identity assertion for a chat session (NEXA-M5-005); v1 verifies the same assertion in its services.",
+      "milestone": "M5"
+    },
     "GET /health": {
       "decision": "replace",
       "v1": "GET /health, GET /ready",

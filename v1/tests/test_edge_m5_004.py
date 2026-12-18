@@ -288,9 +288,9 @@ def test_school_outbox_to_core_inbox_over_http(tmp_path, monkeypatch):
     assert web.edge_outbox_store().status()["pending"] == 2
     up[0] = True
     r = asyncio.run(web.outbox_cycle(post))
-    assert r["link"] == "up" and r["acked"] == 2
+    assert r["link"] == "up" and r["acked"] == 3            # + the reconnection's identity record (NEXA-M5-005)
     st = web.core_inbox().status("hutjena")
-    assert {s["stream"]: s["committed"] for s in st["streams"]} == {"sync": 1, "reports": 1}
+    assert {s["stream"]: s["committed"] for s in st["streams"]} == {"sync": 1, "reports": 1, "identity": 1}
     admin = tokens.issue_token("user:a", ["platform_admin"], "user", 300)
     async def status():
         async with httpx.AsyncClient(transport=asgi, base_url="http://core") as c:

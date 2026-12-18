@@ -53,3 +53,5 @@ $string['privacy:metadata:nexa_chat:email'] = 'The user\'s email address.';
 $string['privacy:metadata:nexa_chat:fullname'] = 'The user\'s full name.';
 $string['privacy:metadata:nexa_knowledge'] = 'Knowledge sync sends course content (titles, text and files of course activities) to the NEXA Knowledge Service. It sends no user data.';
 $string['privacy:metadata:nexa_knowledge:content'] = 'Course activity content.';
+$string['assertion_key'] = 'School identity key (NEXA-M5-005)';
+$string['assertion_key_desc'] = 'The key this LMS signs the chat sign-in with, shared with this school\'s NEXA node only (64 hex characters). With it and the School ID set, the chat receives a short-lived signed identity instead of the user\'s email. Leave empty to keep the old launch.';

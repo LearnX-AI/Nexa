@@ -24,7 +24,10 @@ async def require_principal(
     try:
         claims = verify_token(token)
     except TokenError:
-        raise HTTPException(status_code=401, detail="Invalid token")
+        p = _school_assertion_principal(token)      # a school node also accepts its LMS's signed assertions
+        if p is None:
+            raise HTTPException(status_code=401, detail="Invalid token")
+        return p
     # A delegated token (NEXA-M3-007) reaches the Knowledge Service only through
     # the Tool Gateway, and only with the scopes the agent's policy granted.
     if claims.get("typ") == "delegated" and claims.get("nexa_aud") != "nexa-tool-gateway":
@@ -37,3 +40,26 @@ async def require_principal(
         attrs={k: claims[k] for k in ("lms_site", "lms_national", "class_ids", "act", "scope", "run_id")
                if k in claims},
     )
+
+
+def _school_assertion_principal(token: str) -> Optional[Principal]:
+    """On a school node (NEXA-M5-005): a user identified by the school's LMS. Roles are
+    admitted by the node's offline rules (v1/edge/identity.py); None if this is not a valid
+    assertion for this school."""
+    from . import config
+    if not (config.EDGE_MODE and config.EDGE_ASSERTION_KEY):
+        return None
+    from v1.identity import assertion
+    try:
+        claims = assertion.verify(token, assertion.key_from(config.EDGE_ASSERTION_KEY), school_id=config.EDGE_SCHOOL_ID,
+                                  issuers=config.EDGE_ASSERTION_ISSUERS or None, one_time=False)
+    except assertion.AssertionError_:
+        return None
+    from v1.edge import identity, web
+    online = web.core_online()
+    try:
+        roles, notes = web.identity_state().admit(claims, online)
+    except identity.Refused as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail)
+    return Principal(subject=str(claims["sub"]), roles=tuple(roles), token_type="user", school_id=config.EDGE_SCHOOL_ID,
+                     attrs={"assertion": True, "offline": not online, "notes": notes})
