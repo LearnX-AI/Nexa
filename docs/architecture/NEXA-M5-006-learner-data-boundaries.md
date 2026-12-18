@@ -148,7 +148,7 @@ behaviour.
 | Identity audit (L4) | school node | 365 days (proposed) | to add to `identity` pruning when approved |
 | Agent run state (K1) | core | 30 days (M3-006) | `state/purge.py`, hourly |
 | Inbox records (K3) | core | per kind, as E1–E5 | `inbox prune` |
-| LMS server backups (E8) | EduNeX operations | **not set: needs a decision** | outside NEXA |
+| LMS server backups (E8) | Dropbox (EduNeX operations) | 14 days | the backup script deletes older copies; **encryption needs a decision** |
 
 **Deleting a person's data.** When a learner, a parent or the school asks for a person's data to be
 deleted, the school administrator runs:
@@ -221,6 +221,6 @@ An incident is any of these:
 **Open decisions for the reviewer:**
 1. Retention: 365 days for conversations and 30 days for uploads.
 2. Whether students keep web search (X2).
-3. The retention, encryption and access for the school LMS backups (E8), which EduNeX operations owns.
+3. **The school LMS backups (E8).** Each night they send each school's full Moodle database and files to Dropbox, kept for 14 days. Approve the transfer, and require client-side encryption (rclone crypt) with access limited to named operators.
 4. **OpenAI at the core (K4):** kept ON by decision of NEXA operations on 18 Dec 2026. The programme owner confirms it. If it is withdrawn, remove `OPENAI_API_KEY` from `/etc/nexa/nexa.env` and restart the chat. Schools stay without a key either way.
 5. Who the safeguarding lead is.
