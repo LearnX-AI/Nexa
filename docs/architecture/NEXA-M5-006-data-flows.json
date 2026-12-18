@@ -208,20 +208,22 @@
     },
     {
       "id": "E8",
-      "name": "School LMS server backups",
+      "name": "School LMS server backups to Dropbox",
       "direction": "edge→central",
       "category": "learner",
       "data": [
-        "the school LMS's backup: may include learner accounts, enrolments, grades, submissions and forum posts"
+        "full Moodle database: learner accounts, enrolments, grades, quiz attempts, forum posts, messages, logs, plugin settings (incl. the M5-005 assertion key)",
+        "moodledata: all submitted and uploaded files",
+        "Moodle code incl. config.php (database credentials)"
       ],
       "purpose": "Disaster recovery of the school's LMS",
       "sensitivity": "sensitive",
       "treatment": "sync",
-      "retention_edge": "as configured by EduNeX operations",
-      "retention_central": "to be set by the EduNeX data owner (needs decision)",
-      "basis": "EduNeX operations of the school LMS; outside NEXA, listed so the matrix covers every flow leaving the school",
+      "retention_edge": "none kept locally (streamed)",
+      "retention_central": "14 days in Dropbox (KEEP_DROPBOX_DAYS), then deleted by the script",
+      "basis": "Disaster recovery of the school LMS, run by EduNeX operations. Sends the school's complete learner records to a commercial cloud provider outside PNG; needs the owner's approval like K4, and encryption whatever the decision",
       "owner": "EduNeX operations (not NEXA)",
-      "sync_behaviour": "Nightly script on the school LMS server (e.g. /usr/local/sbin/pomnsoe-backup.sh); must be encrypted in transit and at rest, access-restricted, and have a retention period",
+      "sync_behaviour": "Nightly at 18:00 by /usr/local/sbin/pomnsoe-backup.sh (Sogeri: sogeri-backup.sh), streamed by rclone to Dropbox remote 'edunexdropbox', folder PowerX-Group/05-Backup/<School>. Required before approval: client-side encryption (rclone crypt) so Dropbox holds only ciphertext; access to the Dropbox folder limited to named EduNeX operators; restore tested",
       "enforced_by": [],
       "status": "needs-decision"
     },
