@@ -78,12 +78,12 @@ print(json.dumps({"run": run, "epoch": epoch, "school": config.EDGE_SCHOOL_ID, "
                   "states": states, "probe_stream_last_seq": rows[-1][0] if rows else 0, "all_streams": streams}))
 PY
 chmod 644 /tmp/nexa-outbox-result.py
-as_user "RUN=$RUN $PY /tmp/nexa-outbox-result.py" | tee /tmp/nexa-outbox-result.json | tee -a "$REPORT"
+as_user "RUN=$RUN PYTHONPATH=$APP $PY /tmp/nexa-outbox-result.py"   # run from /tmp: the app must be on the path | tee /tmp/nexa-outbox-result.json | tee -a "$REPORT"
 cp /tmp/nexa-outbox-result.json "$OUT/nexa-outbox-check-$STAMP.json"; chown "$RUN_AS": "$OUT/nexa-outbox-check-$STAMP.json"
 EP=$($PY -c 'import json;print(json.load(open("/tmp/nexa-outbox-result.json"))["epoch"])')
 LAST=$($PY -c 'import json;print(json.load(open("/tmp/nexa-outbox-result.json"))["probe_stream_last_seq"])')
 log ""
 log "On core NEXA, check that stream 'probe' of epoch ${EP:0:8} has committed exactly $LAST records, each once:"
-log "  python -m v1.edge.cli outbox inbox --epoch $EP"
+log "  cd ~/Nexa/Nexa && (set -a; . <(sudo cat /etc/nexa/knowledge.env); set +a; /home/admin/Nexa/venv-v1/bin/python -m v1.edge.cli outbox inbox --epoch $EP)"
 log "  (every stream must show \"exactly_once_in_order\": true; probe \"committed\": $LAST)"
 log "report: $REPORT"

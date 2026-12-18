@@ -1,6 +1,6 @@
 # NEXA-M5-004: Offline Queue, Store-and-Forward & Reconnection Sync
 
-Status: **Draft for review.** Implemented and tested in CI (a chaos test of repeated disconnects). The test on the reference edge profile (Hutjena) is pending (section 10).
+Status: **Submitted for review.** Implemented, tested in CI (a chaos test of repeated disconnects) and on the reference edge profile (Hutjena, 18 Dec 2026): 5 disconnect/reconnect cycles, including cuts in the middle of a send; the core holds exactly the 203 records the school created, each once, in order ([evidence](evidence/m5-004-outbox-hutjena-20261218.md)).
 Builds on:
 - NEXA-M2-009 and NEXA-M5-003, the school knowledge package and its pull-based install;
 - NEXA-M5-001, the school edge node;
@@ -102,7 +102,7 @@ Packages are still pulled every `NEXA_EDGE_SYNC_INTERVAL_S` (30 min). A usage re
 | Resumable transfers | `test_an_interrupted_download_resumes_where_it_stopped`, `test_a_changed_file_is_fetched_whole_not_spliced` | **Passes** |
 | Throttling | `test_bandwidth_is_throttled` | **Passes** |
 | End to end over HTTP | `test_school_outbox_to_core_inbox_over_http` | **Passes** |
-| On the reference edge profile | `v1/edge/deploy/outbox_check.sh`: cycles where the core link is refused or silently dropped, records made offline and online, a cut in the middle of a throttled send; then the core's `exactly_once_in_order` check | Pending on Hutjena |
+| On the reference edge profile | `v1/edge/deploy/outbox_check.sh`: cycles where the core link is refused or silently dropped, records made offline and online, a cut in the middle of a throttled send; then the core's `exactly_once_in_order` check | **Passes on Hutjena:** 200/200 probe records acknowledged; core committed 1…200 once each, in order; 5 resent records recognised as duplicates; sync and report streams exact as well |
 
 ## 11. Configuration
 
