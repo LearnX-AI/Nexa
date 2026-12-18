@@ -58,6 +58,13 @@ $settings->add(new admin_setting_configpasswordunmask(
 
 // ---- Knowledge sync to NEXA v1 (NEXA-M2-007) ----
 
+$settings->add(new admin_setting_configpasswordunmask(
+    'local_nexa_integration/assertion_key',
+    get_string('assertion_key', 'local_nexa_integration'),
+    get_string('assertion_key_desc', 'local_nexa_integration'),
+    ''
+));
+
 $settings->add(new admin_setting_heading('local_nexa_integration/syncheading',
     get_string('syncheading', 'local_nexa_integration'),
     get_string('syncheading_desc', 'local_nexa_integration')));

@@ -49,7 +49,7 @@ from ..knowledge import config
 
 ACT_AS_HEADER = "X-NEXA-Act-As-Role"
 DELEGABLE = ("student", "teacher")
-READ_PATHS = ("/v1/knowledge/query", "/v1/knowledge/answer", "/v1/edge/sync", "/v1/edge/outbox")
+READ_PATHS = ("/v1/knowledge/query", "/v1/knowledge/answer", "/v1/edge/sync", "/v1/edge/outbox", "/v1/edge/identity")
 ADMIN_ROLES = {"admin", "platform_admin", "school_admin"}
 
 
@@ -144,6 +144,12 @@ def install_core(app, require_principal) -> None:
         except (ValueError, AttributeError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    @app.get("/v1/edge/identity/{school}/revocations")
+    async def edge_identity_revocations(school: str, principal: Principal = Depends(require_principal)):
+        if "edge_node" not in principal.roles or principal.school_id != school:
+            raise HTTPException(status_code=403, detail="Not permitted")
+        return {"school_id": school, "revocations": core_revocations(school)}
+
     @app.get("/v1/edge/inbox/status")
     async def edge_inbox_status(school: Optional[str] = None, principal: Principal = Depends(require_principal)):
         if not (ADMIN_ROLES & set(principal.roles)):
@@ -151,6 +157,19 @@ def install_core(app, require_principal) -> None:
         if "platform_admin" not in principal.roles and "admin" not in principal.roles:
             school = principal.school_id
         return core_inbox().status(school)
+
+
+def core_revocations(school: str) -> list[dict]:
+    """What core tells a school's nodes on reconnection: revocations made at core for that
+    school (EDGE_PACKAGE_DIR/identity/<school>-revocations.json) plus those the school's own
+    nodes reported (so a rebuilt node gets them back)."""
+    out: list[dict] = []
+    p = os.path.join(config.EDGE_PACKAGE_DIR, "identity", f"{school}-revocations.json")
+    if os.path.exists(p):
+        with open(p) as fh:
+            out += json.load(fh).get("revocations", [])
+    out += core_inbox().revocations_for(school)
+    return out
 
 
 def core_inbox():
@@ -254,7 +273,8 @@ def install_edge(app, store_of) -> None:
     async def _school_node(request: Request, call_next):
         path = request.url.path
         if not config.EDGE_MODE:
-            if path.startswith(("/v1/edge/status", "/v1/edge/sync", "/v1/edge/outbox")):
+            if path.startswith(("/v1/edge/status", "/v1/edge/sync", "/v1/edge/outbox", "/v1/edge/identity")) and \
+                    not path.endswith("/revocations"):
                 return JSONResponse(status_code=404, content={"detail": "not a school node"})
             return await call_next(request)
         if path.startswith("/v1/knowledge/lms/"):
@@ -297,8 +317,7 @@ def install_edge(app, store_of) -> None:
 
     @app.post("/v1/edge/outbox/retry")
     async def edge_outbox_retry(request: Request, principal: Principal = Depends(require_principal)):
-        if not (ADMIN_ROLES & set(principal.roles)):
-            raise HTTPException(status_code=403, detail="Not permitted")
+        require_privileged(principal)
         try:
             ids = (await request.json()).get("ids")
         except ValueError:
@@ -306,15 +325,32 @@ def install_edge(app, store_of) -> None:
         new = edge_outbox_store().requeue_dead(ids if isinstance(ids, list) and ids else None)
         return {"requeued": len(new), "ids": new}
 
+    @app.get("/v1/edge/identity")
+    async def edge_identity(principal: Principal = Depends(require_principal)):
+        if not (ADMIN_ROLES & set(principal.roles)):
+            raise HTTPException(status_code=403, detail="Not permitted")
+        return {"online": core_online(), **identity_state().status()}
+
+    @app.post("/v1/edge/identity/revoke")
+    async def edge_identity_revoke(request: Request, principal: Principal = Depends(require_principal)):
+        require_privileged(principal)
+        body = await request.json()
+        try:
+            rec = identity_state().revoke(subject=str(body.get("subject") or ""), email=str(body.get("email") or ""),
+                                          reason=str(body.get("reason") or "revoked by school admin"),
+                                          until=body.get("until"))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return rec
+
     @app.post("/v1/edge/sync")
     async def edge_sync(principal: Principal = Depends(require_principal)):
-        if not ({"admin", "platform_admin", "school_admin"} & set(principal.roles)):
-            raise HTTPException(status_code=403, detail="Not permitted")
+        require_privileged(principal)
         from .sync import SyncError, pull
         try:
             got = await pull(config.EDGE_HOME, config.EDGE_CORE_URL, config.EDGE_CORE_TOKEN, sync_key(),
                              config.EDGE_SCHOOL_ID, probe=embed_probe, reembed=reembed_fn())
-        except SyncError as exc:
+        except (SyncError, RuntimeError) as exc:     # RuntimeError: the node is not configured to sync
             return {"installed": None, "detail": str(exc)}
         return {"installed": got.__dict__ if got else None, "detail": "installed" if got else "up to date"}
 
@@ -397,9 +433,52 @@ def _outbox_summary() -> Optional[dict]:
 class Link:
     """Whether the last contact with core NEXA worked; a change to 'up' releases the backlog."""
     up: Optional[bool] = None
+    last_ok: float = 0.0
 
 
-async def outbox_cycle(transport=None) -> Optional[dict]:
+def core_online() -> bool:
+    """The node counts as online when its last contact with core succeeded, recently
+    (NEXA-M5-005: privileged roles and operations need this)."""
+    from .identity import ONLINE_WINDOW_S
+    return bool(Link.up) and (time.time() - Link.last_ok) < ONLINE_WINDOW_S
+
+
+def identity_state():
+    from .identity import IdentityState
+
+    def enqueue(kind: str, payload: dict) -> None:
+        if config.EDGE_OUTBOX:
+            edge_outbox_store().enqueue("identity", kind, payload)
+    return IdentityState(config.EDGE_HOME, enqueue=enqueue)
+
+
+def require_privileged(principal: Principal) -> None:
+    """Privileged node operations (NEXA-M5-005): an admin role confirmed while online, and a
+    live link to core. Node tokens minted by the operator count as confirmed."""
+    from .identity import Refused, privileged_check
+    try:
+        privileged_check(principal.roles, core_online() or not config.EDGE_MODE,
+                         not principal.attrs.get("offline", False))
+    except Refused as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
+
+
+async def fetch_core_revocations(transport_get=None) -> Optional[list[dict]]:
+    import httpx
+    url = config.EDGE_CORE_URL.rstrip("/") + f"/v1/edge/identity/{config.EDGE_SCHOOL_ID}/revocations"
+    try:
+        if transport_get:
+            status, body = await transport_get(url)
+        else:
+            async with httpx.AsyncClient(timeout=20) as c:
+                r = await c.get(url, headers={"Authorization": f"Bearer {config.EDGE_CORE_TOKEN}"})
+            status, body = r.status_code, (r.json() if r.status_code == 200 else None)
+    except Exception:  # noqa: BLE001
+        return None
+    return body.get("revocations", []) if status == 200 and isinstance(body, dict) else None
+
+
+async def outbox_cycle(transport=None, revocations_get=None) -> Optional[dict]:
     """One store-and-forward cycle: if the link was down, probe it (an empty batch) and, when it
     answers, make every waiting record due; then send everything due, in order, throttled."""
     from .outbox import http_transport
@@ -415,12 +494,18 @@ async def outbox_cycle(transport=None) -> Optional[dict]:
             reachable = False
         if reachable:
             ob.reconnected()
-            Link.up = True
+            Link.up, Link.last_ok = True, time.time()
+            try:                                   # reconnect: take core's revocations (NEXA-M5-005)
+                identity_state().reconcile(await fetch_core_revocations(revocations_get))
+            except Exception:  # noqa: BLE001
+                pass
         else:
             Link.up = False
             return {"link": "down"}
     r = await ob.drain(tr, bucket())
     Link.up = r.error is None
+    if Link.up:
+        Link.last_ok = time.time()
     return {"link": "up" if Link.up else "down", **r.__dict__}
 
 

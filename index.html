@@ -1369,6 +1369,64 @@ function inferAccessRoleFromEmail(email) {
 
 // ==================== MOODLE INTEGRATION - FORCE EMAIL ====================
 const urlParams = new URLSearchParams(window.location.search);
+
+// ==================== SIGNED SCHOOL IDENTITY (NEXA-M5-005) ====================
+// The LMS sends a short-lived signed assertion instead of an email. It is exchanged
+// once for a chat session; every request to this server then carries the session,
+// and the server takes the user's email, name and role from it, not from this page.
+const nexaAssertion = urlParams.get('assertion');
+window.nexaSessionInfo = null;
+const nexaOriginalFetch = window.fetch.bind(window);
+const NEXA_SESSION_READY = (async () => {
+    if (!nexaAssertion) return null;
+    const r = await nexaOriginalFetch('/api/session', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({assertion: nexaAssertion})
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.detail || 'Sign-in failed');
+    window.nexaSessionInfo = data;
+    return data;
+})();
+if (nexaAssertion) {
+    // Do not leave the one-time assertion in the address bar or history.
+    const clean = new URL(window.location.href);
+    clean.searchParams.delete('assertion');
+    window.history.replaceState(null, '', clean.toString());
+}
+window.fetch = async (input, init) => {
+    const url = typeof input === 'string' ? input : (input && input.url) || '';
+    const sameOrigin = url.startsWith('/') || url.startsWith(window.location.origin);
+    if (sameOrigin && !url.includes('/api/session')) {
+        const s = await NEXA_SESSION_READY.catch(() => null);
+        if (s && s.session_token) {
+            init = Object.assign({}, init || {});
+            const h = new Headers(init.headers || (typeof input !== 'string' && input.headers) || {});
+            h.set('X-NEXA-Session', s.session_token);
+            init.headers = h;
+        }
+    }
+    return nexaOriginalFetch(input, init);
+};
+NEXA_SESSION_READY.then((s) => {
+    if (!s) return;
+    const signedEmail = normalizeEmail(s.email);
+    userEmailInput.value = signedEmail;
+    localStorage.setItem('nexa_user_email', signedEmail);
+    localStorage.removeItem('nexa_lms_user_name');
+    localStorage.removeItem('nexa_user_name');
+    if (s.name) {
+        localStorage.setItem(`nexa_lms_user_name:${signedEmail}`, s.name);
+        localStorage.setItem('nexa_lms_user_name', s.name);
+    }
+    setSessionForEmail(signedEmail);
+    updateAccessRoleBadge(s.role);
+}).catch((err) => {
+    console.warn('NEXA sign-in failed:', err);
+    const show = () => addMessage('NEXA could not confirm your sign-in (' + (err && err.message || 'error') +
+        '). Please reload the LMS page and open NEXA again.', false);
+    if (document.readyState === 'complete') show(); else window.addEventListener('load', show);
+});
 const sharedTokenMatch = window.location.pathname.match(/^\/share\/([^/?#]+)/);
 const sharedChatToken = decodeURIComponent(sharedTokenMatch?.[1] || urlParams.get('share_token') || urlParams.get('shared') || '');
 const isSharedChatPage = Boolean(sharedChatToken);
@@ -1418,9 +1476,10 @@ userEmailInput.addEventListener('change', function() {
 });
 
 function updateAccessRoleBadge(value) {
-    const role = value === 'teacher' || value === 'student'
+    const signed = window.nexaSessionInfo && window.nexaSessionInfo.role;
+    const role = signed || (value === 'teacher' || value === 'student'
         ? value
-        : inferAccessRoleFromEmail(value);
+        : inferAccessRoleFromEmail(value));
     accessRoleBadge.textContent = role === 'teacher' ? 'Teacher mode' : 'Student mode';
     accessRoleBadge.className = role === 'teacher'
         ? 'shrink-0 px-3 py-2 rounded-2xl text-xs font-semibold bg-amber-100 text-amber-800'

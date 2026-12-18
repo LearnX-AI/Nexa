@@ -188,6 +188,10 @@ EDGE_RETRY_BASE_S = float(os.environ.get("NEXA_EDGE_RETRY_BASE_S", "5"))
 EDGE_RETRY_MAX_S = float(os.environ.get("NEXA_EDGE_RETRY_MAX_S", "900"))
 # Shared by outbox sends and package downloads; 0 = unlimited.
 EDGE_SYNC_MAX_KBPS = float(os.environ.get("NEXA_EDGE_SYNC_MAX_KBPS", "0"))
+# School identity (NEXA-M5-005): the key the school's LMS signs assertions with, and the LMS
+# sites allowed to issue them (comma-separated "moodle:<url>"; empty = any holder of the key).
+EDGE_ASSERTION_KEY = os.environ.get("NEXA_ASSERTION_KEY", "")
+EDGE_ASSERTION_ISSUERS = {x.strip() for x in os.environ.get("NEXA_ASSERTION_ISSUERS", "").split(",") if x.strip()}
 # Re-embed a package's documents with the school server's own model when that
 # model computes vectors differently from the core's (another Ollama version).
 EDGE_REEMBED = os.environ.get("NEXA_EDGE_REEMBED", "true").lower() == "true"

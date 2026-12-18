@@ -21,7 +21,10 @@ and acknowledges nothing it did not store.
 Kinds accepted (anything else is committed as rejected):
 - report: counts only (version, answers, routes, statuses, cache_hits, sync, period);
 - sync_event: a school server's package events (installed, refused, offline, ...);
-- probe: a synthetic record used by the reconnection check (outbox_check.sh).
+- probe: a synthetic record used by the reconnection check (outbox_check.sh);
+- identity_event: a school node's identity decisions taken offline (NEXA-M5-005): roles
+  withheld, provisional grants, refused revoked users (pseudonymous subject only);
+- revocation: a revocation made at the school, kept here and given back on reconnection.
 
 Data minimisation is enforced here as well: unknown fields of a report are
 dropped, a sync event carries no learner data, and payloads are size-limited.
@@ -57,6 +60,9 @@ SYNC_EVENT_KEYS = {"at", "event", "version", "kind", "from", "sources", "chunks"
                    "reembedded", "probe_cosine", "bundle", "reason", "serving", "to", "bytes", "from_byte"}
 
 
+IDENTITY_EVENTS = {"privilege_withheld", "provisional_grant", "provisional_confirmed", "refused_revoked", "reconciled"}
+
+
 class Rejected(Exception):
     pass
 
@@ -73,6 +79,14 @@ def validate(kind: str, payload: Any) -> Any:
         if not isinstance(payload.get("event"), str):
             raise Rejected("sync_event needs an event name")
         return {k: v for k, v in payload.items() if k in SYNC_EVENT_KEYS}
+    if kind == "identity_event":
+        if payload.get("event") not in IDENTITY_EVENTS:
+            raise Rejected("unknown identity event")
+        return {k: v for k, v in payload.items() if k in {"event", "at", "sub", "roles", "withheld", "reason"}}
+    if kind == "revocation":
+        if not (payload.get("subject") or payload.get("email")) or not isinstance(payload.get("not_before"), (int, float)):
+            raise Rejected("a revocation needs a subject or an email, and not_before")
+        return {k: v for k, v in payload.items() if k in {"subject", "email", "not_before", "until", "reason"}}
     if kind == "probe":
         if set(payload) - {"n", "run", "at"}:
             raise Rejected("probe carries only n, run and at")
@@ -164,6 +178,14 @@ class Inbox:
         for s in streams:
             s["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(s["updated_at"]))
         return {"streams": streams, "records": counts, "recent_rejections": rejected}
+
+    def revocations_for(self, school_id: str) -> list[dict]:
+        """Revocations a school's node sent (kind 'revocation'), to give back to that school's
+        nodes on reconnection, so a rebuilt node does not forget them."""
+        with self._db() as db:
+            return [json.loads(p) for (p,) in db.execute(
+                "SELECT payload FROM inbox WHERE school_id=? AND kind='revocation' AND status='committed' "
+                "ORDER BY received_at", (school_id,))]
 
     def verify(self, epoch: str) -> dict[str, Any]:
         """For one school server's epoch: per stream, whether the committed records are exactly

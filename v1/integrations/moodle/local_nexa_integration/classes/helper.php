@@ -42,9 +42,18 @@ class helper {
             $offset = 16;
         }
 
-        $url = rtrim($base, '/')
-            . '/?email=' . rawurlencode($USER->email)
-            . '&name=' . rawurlencode(fullname($USER));
+        // NEXA-M5-005: with an assertion key, the chat gets a short-lived signed identity
+        // and no email; without one, the old (unsigned) launch is kept for compatibility.
+        $assertionkey = trim((string) get_config('local_nexa_integration', 'assertion_key'));
+        $schoolid = trim((string) get_config('local_nexa_integration', 'school_id'));
+        if ($assertionkey !== '' && $schoolid !== '') {
+            $url = rtrim($base, '/') . '/?assertion='
+                . rawurlencode(assertion::make($USER, $assertionkey, $schoolid));
+        } else {
+            $url = rtrim($base, '/')
+                . '/?email=' . rawurlencode($USER->email)
+                . '&name=' . rawurlencode(fullname($USER));
+        }
 
         // Safe JavaScript string literal.
         $jsurl = json_encode($url, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP

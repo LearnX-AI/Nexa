@@ -177,6 +177,39 @@ async def _outbox(a) -> int:
     return 0
 
 
+async def _identity(a) -> int:
+    """Node command line: the break-glass path for privileged identity work while offline,
+    run as the node's service user and recorded in the identity audit (NEXA-M5-005)."""
+    from ..knowledge import config
+    from . import web
+    if a.action == "core-revoke":                 # on core NEXA
+        if not (a.school and (a.subject or a.email) and a.reason):
+            sys.exit("--school, --subject or --email, and --reason are required")
+        d = os.path.join(config.EDGE_PACKAGE_DIR, "identity")
+        os.makedirs(d, exist_ok=True)
+        p = os.path.join(d, f"{a.school}-revocations.json")
+        data = json.load(open(p)) if os.path.exists(p) else {"revocations": []}
+        now = time.time()
+        data["revocations"].append({"subject": a.subject, "email": a.email.lower(), "not_before": now,
+                                    "until": now + a.hours * 3600 if a.hours else None, "reason": a.reason})
+        with open(p + ".tmp", "w") as fh:
+            json.dump(data, fh, indent=1)
+        os.replace(p + ".tmp", p)
+        print(f"core revocation recorded for {a.school}; its nodes apply it on their next reconnection")
+        return 0
+    st = web.identity_state()
+    if a.action == "revoke":
+        if not (a.subject or a.email) or not a.reason:
+            sys.exit("--subject or --email, and --reason, are required")
+        rec = st.revoke(subject=a.subject, email=a.email, reason=a.reason,
+                        until=time.time() + a.hours * 3600 if a.hours else None)
+        print(f"revoked: {json.dumps(rec)} (sessions issued before now are refused; sent to core when online)")
+    elif a.action == "reconcile":
+        print(json.dumps(st.reconcile(await web.fetch_core_revocations())))
+    print(json.dumps(st.status(), indent=1, default=str))
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -198,6 +231,13 @@ def main() -> int:
                                                                          help="skip the embedding model check")
     sub.add_parser("rollback").set_defaults(no_probe=True)
     sub.add_parser("status")
+    idp = sub.add_parser("identity", help="offline identity state and revocations (NEXA-M5-005)")
+    idp.add_argument("action", choices=["status", "revoke", "core-revoke", "reconcile"])
+    idp.add_argument("--subject", default="")
+    idp.add_argument("--email", default="")
+    idp.add_argument("--reason", default="")
+    idp.add_argument("--hours", type=float, default=0, help="revoke: also refuse new sign-ins for this many hours")
+    idp.add_argument("--school", default="", help="core-revoke (on core): the school")
     o = sub.add_parser("outbox", help="store-and-forward queue to core NEXA (NEXA-M5-004)")
     o.add_argument("action", choices=["status", "send", "requeue", "enqueue-probe", "inbox"])
     o.add_argument("--ids", help="requeue: comma-separated record ids (default: all rejected)")
@@ -208,6 +248,8 @@ def main() -> int:
     a = ap.parse_args()
     if a.cmd == "outbox":
         return asyncio.run(_outbox(a))
+    if a.cmd == "identity":
+        return asyncio.run(_identity(a))
     if a.cmd == "build":
         return asyncio.run(_build(a))
     if a.cmd == "school-key":

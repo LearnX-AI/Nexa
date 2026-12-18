@@ -3761,6 +3761,9 @@ def _load_email_tokens(env_name: str) -> set[str]:
 
 
 def infer_access_role(email: Optional[str]) -> str:
+    ident = _IDENTITY.get()
+    if ident:                      # a signed school identity decides the role, never the email domain (NEXA-M5-005)
+        return ident["role"]
     normalized_email = normalize_email_address(email)
     if not normalized_email or "@" not in normalized_email:
         raise HTTPException(status_code=400, detail="A valid email address is required")
@@ -4352,6 +4355,226 @@ def generate_image_task(prompt: str, out_path: str, image_id: str, allow_text: b
         print(f"[image] generate_image_task error: {exc}")
         IMAGE_STATUS[image_id] = "failed"
 
+# ==================== SIGNED SCHOOL IDENTITY (NEXA-M5-005) ====================
+# The school's LMS signs who the user is (NEXA-ADR-0005); the chat exchanges that
+# short-lived assertion for a chat session and, in "assertion" mode, trusts nothing
+# else: not an email in the URL, not a user_email in a request body. Both the LMS and
+# this server are inside the school, so it works when the school is offline.
+# Same format and checks as v1/identity/assertion.py.
+import contextvars
+import hashlib as _id_hashlib
+import hmac as _id_hmac
+import time as _id_time
+from urllib.parse import unquote as _id_unquote
+
+IDENTITY_MODE = os.getenv("NEXA_IDENTITY_MODE", "legacy").strip().lower()      # legacy | assertion
+ASSERTION_KEY_RAW = os.getenv("NEXA_ASSERTION_KEY", "")
+IDENTITY_SCHOOL_ID = os.getenv("NEXA_SCHOOL_ID", "")
+ASSERTION_ISSUERS = {x.strip() for x in os.getenv("NEXA_ASSERTION_ISSUERS", "").split(",") if x.strip()}
+SESSION_TTL_S = int(os.getenv("NEXA_V0_SESSION_TTL_S", "28800"))
+REVOCATIONS_FILE = os.getenv("NEXA_REVOCATIONS_FILE", "/var/lib/nexa-edge/identity/revocations.json")
+ASSERTION_MAX_LIFETIME_S, ASSERTION_SKEW_S = 600, 90
+_IDENTITY: "contextvars.ContextVar[Optional[dict]]" = contextvars.ContextVar("nexa_identity", default=None)
+_SEEN_JTI: Dict[str, float] = {}
+_SEEN_LOCK = threading.Lock()
+
+
+def _id_b64e(b: bytes) -> str:
+    return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+
+
+def _id_b64d(s: str) -> bytes:
+    return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+
+
+def _assertion_key() -> bytes:
+    v = ASSERTION_KEY_RAW.strip()
+    if not v:
+        raise HTTPException(status_code=503, detail="This server has no school identity key configured")
+    return bytes.fromhex(v) if re.fullmatch(r"[0-9a-fA-F]{64}", v) else v.encode()
+
+
+def _session_key() -> bytes:
+    return _id_hmac.new(_assertion_key(), b"nexa-v0-session", _id_hashlib.sha256).digest()
+
+
+def verify_school_assertion(token: str, now: Optional[float] = None) -> dict:
+    now = float(now if now is not None else _id_time.time())
+    try:
+        head, body, mac = token.split(".")
+        header, claims, given = json.loads(_id_b64d(head)), json.loads(_id_b64d(body)), _id_b64d(mac)
+    except Exception:
+        raise HTTPException(status_code=401, detail="Malformed sign-in from the LMS")
+    want = _id_hmac.new(_assertion_key(), f"{head}.{body}".encode(), _id_hashlib.sha256).digest()
+    if header.get("alg") != "HS256" or not _id_hmac.compare_digest(want, given):
+        raise HTTPException(status_code=401, detail="The LMS sign-in could not be verified")
+    if claims.get("aud") != f"nexa-school:{IDENTITY_SCHOOL_ID}" or claims.get("school_id") != IDENTITY_SCHOOL_ID:
+        raise HTTPException(status_code=401, detail="This sign-in is for another school")
+    if ASSERTION_ISSUERS and claims.get("iss") not in ASSERTION_ISSUERS:
+        raise HTTPException(status_code=401, detail="Sign-in from an LMS this server does not trust")
+    try:
+        iat, exp = float(claims["iat"]), float(claims["exp"])
+        nbf = float(claims.get("nbf", iat))
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(status_code=401, detail="Sign-in has no valid time")
+    if exp - iat > ASSERTION_MAX_LIFETIME_S or now + ASSERTION_SKEW_S < min(nbf, iat) or now - ASSERTION_SKEW_S > exp:
+        raise HTTPException(status_code=401, detail="The LMS sign-in has expired: reload the page")
+    roles = claims.get("roles")
+    if not isinstance(roles, list) or not roles or any(r not in ("student", "teacher", "school_admin") for r in roles):
+        raise HTTPException(status_code=401, detail="Sign-in carries an unknown role")
+    email = normalize_email_address(claims.get("email"))
+    if not email or "@" not in email or not claims.get("sub"):
+        raise HTTPException(status_code=401, detail="Sign-in has no user")
+    jti = str(claims.get("jti") or "")
+    with _SEEN_LOCK:
+        for k in [k for k, e in _SEEN_JTI.items() if e < now]:
+            del _SEEN_JTI[k]
+        if not jti or jti in _SEEN_JTI:
+            raise HTTPException(status_code=401, detail="This sign-in was already used: reload the page")
+        _SEEN_JTI[jti] = exp + ASSERTION_SKEW_S
+    claims["email"] = email
+    return claims
+
+
+def _revocation_reason(sub: str, email: str, issued_at: float) -> Optional[str]:
+    """Revocations from the node's identity state (written by the edge service). A file that
+    exists but cannot be read fails closed: nobody is admitted on a guess."""
+    try:
+        with open(REVOCATIONS_FILE) as fh:
+            revs = json.load(fh).get("revocations", [])
+    except FileNotFoundError:
+        return None
+    except Exception:
+        return "revocation list unreadable"
+    for r in revs:
+        hit = (r.get("subject") and r.get("subject") == sub) or \
+              (r.get("email") and normalize_email_address(r.get("email")) == email)
+        if hit and (issued_at < float(r.get("not_before") or 0) or
+                    (r.get("until") and _id_time.time() < float(r["until"]))):
+            return str(r.get("reason") or "access revoked")
+    return None
+
+
+def issue_chat_session(claims: dict) -> tuple[str, dict]:
+    now = int(_id_time.time())
+    roles = claims["roles"]
+    ident = {"sub": str(claims["sub"]), "email": claims["email"], "name": str(claims.get("name") or "")[:200],
+             "role": "teacher" if ("teacher" in roles or "school_admin" in roles) else "student",
+             "school": IDENTITY_SCHOOL_ID, "iat": now, "exp": now + SESSION_TTL_S, "sid": uuid.uuid4().hex}
+    body = _id_b64e(json.dumps(ident, separators=(",", ":")).encode())
+    mac = _id_b64e(_id_hmac.new(_session_key(), body.encode(), _id_hashlib.sha256).digest())
+    return f"v0s.{body}.{mac}", ident
+
+
+def verify_chat_session(token: str) -> Optional[dict]:
+    try:
+        tag, body, mac = (token or "").split(".")
+        if tag != "v0s":
+            return None
+        want = _id_b64e(_id_hmac.new(_session_key(), body.encode(), _id_hashlib.sha256).digest())
+        if not _id_hmac.compare_digest(want, mac):
+            return None
+        ident = json.loads(_id_b64d(body))
+    except HTTPException:
+        raise
+    except Exception:
+        return None
+    if ident.get("school") != IDENTITY_SCHOOL_ID or float(ident.get("exp", 0)) < _id_time.time():
+        return None
+    if _revocation_reason(ident["sub"], ident["email"], float(ident["iat"])):
+        return None
+    return ident
+
+
+def _session_owned_by(session_id: str, email: str) -> bool:
+    """A chat's history is its owner's only. A chat with no stored turns yet belongs to nobody."""
+    conn = cur = None
+    try:
+        conn = get_conn()
+        cur = conn.cursor()
+        cur.execute("SELECT DISTINCT user_email FROM nexa_chat_logs WHERE session_id = %s", (session_id,))
+        owners = {normalize_email_address(r[0]) for r in cur.fetchall() if r and r[0]}
+        return not owners or email in owners
+    except Exception as exc:
+        print(f"[identity] ownership check failed: {exc}")
+        return False
+    finally:
+        if cur is not None:
+            cur.close()
+        if conn is not None:
+            conn.close()
+
+
+_PUBLIC_PATHS = ("/health", "/api/session", "/ingest-material", "/assets/", "/share/", "/api/shared-chat/",
+                 "/image-status/")
+
+
+class SchoolIdentityGate:
+    """ASGI middleware, active in NEXA_IDENTITY_MODE=assertion: every chat request needs a valid
+    chat session (X-NEXA-Session); the user's email, name and role come from it, whatever the
+    request says; another user's chats are refused."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or IDENTITY_MODE != "assertion" or scope["method"] == "OPTIONS":
+            return await self.app(scope, receive, send)
+        path = scope["path"]
+        if path == "/" or path.startswith(_PUBLIC_PATHS):
+            return await self.app(scope, receive, send)
+        headers = {k.lower(): v for k, v in scope.get("headers", [])}
+        try:
+            ident = verify_chat_session(headers.get(b"x-nexa-session", b"").decode("latin-1"))
+        except HTTPException as exc:
+            return await _send_json(send, exc.status_code, {"detail": exc.detail})
+        if not ident:
+            return await _send_json(send, 401, {"detail": "Please open NEXA from your school's LMS to sign in."})
+        m = re.match(r"^/api/chat-sessions/([^/]+)", path)
+        if m and normalize_email_address(_id_unquote(m.group(1))) != ident["email"]:
+            return await _send_json(send, 403, {"detail": "Not your chats"})
+        m = re.match(r"^/api/chat-history/([^/]+)", path)
+        if m and not _session_owned_by(_id_unquote(m.group(1)), ident["email"]):
+            return await _send_json(send, 403, {"detail": "Not your chat"})
+        if scope["method"] in ("POST", "PUT", "PATCH") and headers.get(b"content-type", b"").startswith(b"application/json"):
+            chunks, more = [], True
+            while more:
+                msg = await receive()
+                chunks.append(msg.get("body", b""))
+                more = msg.get("more_body", False)
+            raw = b"".join(chunks)
+            try:
+                data = json.loads(raw or b"{}")
+            except ValueError:
+                data = None
+            if isinstance(data, dict):          # the session, not the body, says who is asking
+                data["user_email"] = ident["email"]
+                data["user_name"] = ident["name"] or data.get("user_name")
+                raw = json.dumps(data).encode()
+            sent = {"done": False}
+
+            async def receive():  # noqa: F811 - replay the (rewritten) body once
+                if sent["done"]:
+                    return {"type": "http.disconnect"}
+                sent["done"] = True
+                return {"type": "http.request", "body": raw, "more_body": False}
+            scope = dict(scope)
+            scope["headers"] = [(k, v) for k, v in scope["headers"] if k.lower() != b"content-length"] + \
+                [(b"content-length", str(len(raw)).encode())]
+        tok = _IDENTITY.set(ident)
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            _IDENTITY.reset(tok)
+
+
+async def _send_json(send, status: int, payload: dict) -> None:
+    body = json.dumps(payload).encode()
+    await send({"type": "http.response.start", "status": status,
+                "headers": [(b"content-type", b"application/json"), (b"content-length", str(len(body)).encode())]})
+    await send({"type": "http.response.body", "body": body})
+
+
 # ====================== FASTAPI ======================
 app = FastAPI()
 
@@ -4361,7 +4584,26 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"]
 )
+app.add_middleware(SchoolIdentityGate)
 SESSION_DOCUMENTS: Dict[str, Dict[str, str]] = {}
+
+
+class SessionRequest(BaseModel):
+    assertion: str
+
+
+@app.post("/api/session")
+def create_chat_session(req: SessionRequest):
+    """Exchange the LMS's short-lived signed assertion for a chat session (NEXA-M5-005)."""
+    claims = verify_school_assertion(req.assertion)
+    reason = _revocation_reason(str(claims["sub"]), claims["email"], float(claims["iat"]))
+    if reason:
+        raise HTTPException(status_code=401, detail=f"Access to NEXA is suspended for this account ({reason})")
+    token, ident = issue_chat_session(claims)
+    print(f"[identity] session for {ident['sub']} as {ident['role']} (lms roles {claims['roles']})")
+    return {"session_token": token, "email": ident["email"], "name": ident["name"], "role": ident["role"],
+            "expires_at": datetime.datetime.utcfromtimestamp(ident["exp"]).isoformat() + "Z",
+            "mode": IDENTITY_MODE}
 
 @app.post("/upload")
 async def upload_file(file: UploadFile = File(...), session_id: str = Form(None)):
