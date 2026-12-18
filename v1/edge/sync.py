@@ -78,9 +78,24 @@ def _now() -> str:
 
 
 def _log(home: str, event: dict[str, Any]) -> None:
+    """Every package event goes to the local sync log and, for core NEXA, to the outbox
+    (NEXA-M5-004): the core learns what each school installed or refused, even when the
+    event happened offline. The record id is derived from the event, so logging it twice
+    never sends it twice."""
     os.makedirs(home, exist_ok=True)
+    rec = {"at": _now(), **event}
     with open(os.path.join(home, "sync-log.jsonl"), "a") as fh:
-        fh.write(json.dumps({"at": _now(), **event}) + "\n")
+        fh.write(json.dumps(rec) + "\n")
+    if os.environ.get("NEXA_EDGE_OUTBOX", "on").lower() == "off":
+        return
+    try:
+        import hashlib
+
+        from .outbox import Outbox
+        rid = "sync-" + hashlib.sha256(json.dumps(rec, sort_keys=True).encode()).hexdigest()[:32]
+        Outbox(os.path.join(home, "outbox.sqlite")).enqueue("sync", "sync_event", rec, record_id=rid)
+    except Exception:  # noqa: BLE001 - the local log is the record; the outbox must never break a sync
+        pass
 
 
 def history(home: str, n: int = 20) -> list[dict[str, Any]]:
@@ -327,7 +342,8 @@ async def install_bundle(home: str, bundle: str, key: bytes, school_id: str, pro
 
 
 async def pull(home: str, core_url: str, token: str, key: bytes, school_id: str,
-               probe: Optional[ProbeFn] = None, client=None, reembed: Optional[EmbedFn] = None) -> Optional[Installed]:
+               probe: Optional[ProbeFn] = None, client=None, reembed: Optional[EmbedFn] = None,
+               bucket=None) -> Optional[Installed]:
     """Ask core NEXA for this school's latest package and install it if newer.
     Returns None when already up to date. Raises SyncError (and leaves the
     served version unchanged) when the core cannot be reached or the package
@@ -351,18 +367,73 @@ async def pull(home: str, core_url: str, token: str, key: bytes, school_id: str,
             _log(home, {"event": "up_to_date", "version": cur})
             return None
         params = {"from": cur} if cur is not None else {}
-        with tempfile.TemporaryDirectory(prefix="nexa-edge-") as tmp:
-            bundle = os.path.join(tmp, "bundle.tar.gz")
-            async with client.stream("GET", base + f"/{latest['version']}/bundle", params=params, headers=h) as resp:
-                if resp.status_code != 200:
-                    raise SyncError(f"download failed: {resp.status_code}")
-                with open(bundle, "wb") as fh:
-                    async for block in resp.aiter_bytes():
-                        fh.write(block)
-            ex = os.path.join(tmp, "x")
-            os.makedirs(ex)
-            unpack(bundle, ex)
-            return await install(home, ex, key, school_id, probe, reembed=reembed)
+        part = await _download(client, base + f"/{latest['version']}/bundle", params, h, home,
+                               f"{school_id}-v{latest['version']}-from-{cur if cur is not None else 'none'}", bucket)
+        try:
+            r = await install_bundle(home, part, key, school_id, probe, reembed=reembed)
+        except SyncError:
+            _drop_partial(part)            # a refused download is never resumed: the next pull starts clean
+            raise
+        _drop_partial(part)
+        return r
     finally:
         if own:
             await client.aclose()
+
+
+def _drop_partial(path: str) -> None:
+    for p in (path, path + ".etag"):
+        try:
+            os.remove(p)
+        except OSError:
+            pass
+
+
+async def _download(client, url: str, params: dict, headers: dict, home: str, name: str, bucket=None) -> str:
+    """Download a bundle into EDGE_HOME/downloads, resuming an interrupted download with an
+    HTTP Range request (If-Range on the server's ETag, so a changed file is fetched whole).
+    The file is only ever installed after every check in install(); a download cut off part
+    way stays on disk and the next pull continues it (NEXA-M5-004)."""
+    import httpx
+    d = os.path.join(home, "downloads")
+    os.makedirs(d, exist_ok=True)
+    part = os.path.join(d, name + ".tar.gz.part")
+    have = os.path.getsize(part) if os.path.exists(part) else 0
+    etag = None
+    if have and os.path.exists(part + ".etag"):
+        with open(part + ".etag") as fh:
+            etag = fh.read().strip() or None
+    h = dict(headers)
+    if have:
+        h["Range"] = f"bytes={have}-"
+        if etag:
+            h["If-Range"] = etag
+    got = 0
+    try:
+        async with client.stream("GET", url, params=params, headers=h) as resp:
+            if resp.status_code == 416 and have:
+                _log(home, {"event": "download_complete", "bundle": name, "bytes": have})
+                return part
+            if resp.status_code not in (200, 206):
+                raise SyncError(f"download failed: {resp.status_code}")
+            mode = "ab" if resp.status_code == 206 else "wb"
+            if resp.status_code == 206:
+                _log(home, {"event": "download_resumed", "bundle": name, "from_byte": have})
+            elif have:
+                have = 0                     # the server sent the whole file: start again
+            if resp.headers.get("etag"):
+                with open(part + ".etag", "w") as fh:
+                    fh.write(resp.headers["etag"])
+            with open(part, mode) as fh:
+                async for block in resp.aiter_bytes():
+                    if bucket is not None:
+                        await bucket.consume(len(block))
+                    fh.write(block)
+                    got += len(block)
+                fh.flush()
+                os.fsync(fh.fileno())
+    except httpx.HTTPError as exc:
+        _log(home, {"event": "download_interrupted", "bundle": name, "bytes": have + got, "reason": type(exc).__name__})
+        raise SyncError(f"download interrupted after {have + got} bytes ({type(exc).__name__}); "
+                        "the next pull resumes it") from exc
+    return part

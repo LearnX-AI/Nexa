@@ -177,6 +177,17 @@ EDGE_SYNC_INTERVAL_S = int(os.environ.get("NEXA_EDGE_SYNC_INTERVAL_S", "1800"))
 # A school node's package older than this is still served (approved content stays approved),
 # but its answers say how old the school's copy is (NEXA-M5-003 stale-content behaviour).
 EDGE_STALE_DAYS = int(os.environ.get("NEXA_EDGE_STALE_DAYS", "45"))
+# Store-and-forward to core NEXA (NEXA-M5-004): the school server's outbox and core's inbox.
+EDGE_OUTBOX = os.environ.get("NEXA_EDGE_OUTBOX", "on").lower() != "off"
+EDGE_OUTBOX_INTERVAL_S = int(os.environ.get("NEXA_EDGE_OUTBOX_INTERVAL_S", "60"))
+EDGE_OUTBOX_BATCH = int(os.environ.get("NEXA_EDGE_OUTBOX_BATCH", "50"))
+EDGE_OUTBOX_BATCH_KB = int(os.environ.get("NEXA_EDGE_OUTBOX_BATCH_KB", "256"))
+EDGE_OUTBOX_ITEM_MAX_KB = int(os.environ.get("NEXA_EDGE_OUTBOX_ITEM_MAX_KB", "64"))
+EDGE_OUTBOX_KEEP_DAYS = float(os.environ.get("NEXA_EDGE_OUTBOX_KEEP_DAYS", "30"))
+EDGE_RETRY_BASE_S = float(os.environ.get("NEXA_EDGE_RETRY_BASE_S", "5"))
+EDGE_RETRY_MAX_S = float(os.environ.get("NEXA_EDGE_RETRY_MAX_S", "900"))
+# Shared by outbox sends and package downloads; 0 = unlimited.
+EDGE_SYNC_MAX_KBPS = float(os.environ.get("NEXA_EDGE_SYNC_MAX_KBPS", "0"))
 # Re-embed a package's documents with the school server's own model when that
 # model computes vectors differently from the core's (another Ollama version).
 EDGE_REEMBED = os.environ.get("NEXA_EDGE_REEMBED", "true").lower() == "true"

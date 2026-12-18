@@ -7,7 +7,9 @@ of a student or teacher.
     GET  /v1/edge/packages/{school}/latest            latest manifest
     GET  /v1/edge/packages/{school}/{version}/bundle  ?from=N: delta if one
                                                        exists from N, else full
-    POST /v1/edge/reports                              sync and usage counts
+    POST /v1/edge/reports                              sync and usage counts (legacy, unqueued)
+    POST /v1/edge/inbox                                a school server's outbox batch (NEXA-M5-004)
+    GET  /v1/edge/inbox/status                         per school and stream: committed, rejected
 
 School server (NEXA_EDGE_MODE=true):
 - read-only: requests that would change content are refused (409); content
@@ -20,8 +22,10 @@ School server (NEXA_EDGE_MODE=true):
   NEXA_EDGE_ANSWER_ROUTE=core_first and the core answers in time, else to the
   local model; repeated questions are answered from a cache keyed by package
   version, role and question;
-    GET  /v1/edge/status   package, sync history, routing, cache
+    GET  /v1/edge/status   package, sync history, routing, cache, outbox
     POST /v1/edge/sync     pull now (admin)
+    GET  /v1/edge/outbox   pending, retrying and rejected records (admin)
+    POST /v1/edge/outbox/retry   requeue rejected records (admin)
 
 Data minimisation: a forwarded answer request carries the question, the
 asker's role and the school, never the learner's identity; reports carry
@@ -45,7 +49,8 @@ from ..knowledge import config
 
 ACT_AS_HEADER = "X-NEXA-Act-As-Role"
 DELEGABLE = ("student", "teacher")
-READ_PATHS = ("/v1/knowledge/query", "/v1/knowledge/answer", "/v1/edge/sync")
+READ_PATHS = ("/v1/knowledge/query", "/v1/knowledge/answer", "/v1/edge/sync", "/v1/edge/outbox")
+ADMIN_ROLES = {"admin", "platform_admin", "school_admin"}
 
 
 # ---------------------------------------------------------------- core side
@@ -127,6 +132,33 @@ def install_core(app, require_principal) -> None:
         with open(os.path.join(config.EDGE_PACKAGE_DIR, "reports.jsonl"), "a") as fh:
             fh.write(json.dumps(rec) + "\n")
         return {"stored": True}
+
+    @app.post("/v1/edge/inbox")
+    async def edge_inbox(request: Request, principal: Principal = Depends(require_principal)):
+        if "edge_node" not in principal.roles:
+            raise HTTPException(status_code=403, detail="Not permitted")
+        try:
+            body = await request.json()
+            node = f"{principal.school_id or '-'}:{principal.subject}"
+            return core_inbox().receive(node, principal.school_id, str(body.get("epoch") or ""), body.get("items") or [])
+        except (ValueError, AttributeError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/v1/edge/inbox/status")
+    async def edge_inbox_status(school: Optional[str] = None, principal: Principal = Depends(require_principal)):
+        if not (ADMIN_ROLES & set(principal.roles)):
+            raise HTTPException(status_code=403, detail="Not permitted")
+        if "platform_admin" not in principal.roles and "admin" not in principal.roles:
+            school = principal.school_id
+        return core_inbox().status(school)
+
+
+def core_inbox():
+    """Core NEXA's inbox, beside the school packages it serves (NEXA_EDGE_PACKAGE_DIR)."""
+    from .inbox import Inbox
+    if not config.EDGE_PACKAGE_DIR:
+        raise HTTPException(status_code=503, detail="this core does not serve school servers (NEXA_EDGE_PACKAGE_DIR unset)")
+    return Inbox(os.path.join(config.EDGE_PACKAGE_DIR, "inbox.sqlite"))
 
 
 # ---------------------------------------------------------------- school side
@@ -222,7 +254,7 @@ def install_edge(app, store_of) -> None:
     async def _school_node(request: Request, call_next):
         path = request.url.path
         if not config.EDGE_MODE:
-            if path.startswith(("/v1/edge/status", "/v1/edge/sync")):
+            if path.startswith(("/v1/edge/status", "/v1/edge/sync", "/v1/edge/outbox")):
                 return JSONResponse(status_code=404, content={"detail": "not a school node"})
             return await call_next(request)
         if path.startswith("/v1/knowledge/lms/"):
@@ -254,7 +286,25 @@ def install_edge(app, store_of) -> None:
                 "cache": {"entries": len(CACHE._d), "hits": CACHE.hits, "misses": CACHE.misses},
                 "generation": _gen_stats(),
                 "routes": dict(COUNTS["routes"]), "statuses": dict(COUNTS["statuses"]),
-                "sync": history(config.EDGE_HOME, 10)}
+                "sync": history(config.EDGE_HOME, 10),
+                "outbox": _outbox_summary()}
+
+    @app.get("/v1/edge/outbox")
+    async def edge_outbox(principal: Principal = Depends(require_principal)):
+        if not (ADMIN_ROLES & set(principal.roles)):
+            raise HTTPException(status_code=403, detail="Not permitted")
+        return edge_outbox_store().status()
+
+    @app.post("/v1/edge/outbox/retry")
+    async def edge_outbox_retry(request: Request, principal: Principal = Depends(require_principal)):
+        if not (ADMIN_ROLES & set(principal.roles)):
+            raise HTTPException(status_code=403, detail="Not permitted")
+        try:
+            ids = (await request.json()).get("ids")
+        except ValueError:
+            ids = None
+        new = edge_outbox_store().requeue_dead(ids if isinstance(ids, list) and ids else None)
+        return {"requeued": len(new), "ids": new}
 
     @app.post("/v1/edge/sync")
     async def edge_sync(principal: Principal = Depends(require_principal)):
@@ -314,22 +364,108 @@ async def embed_probe(texts: list[str]) -> list[list[float]]:
     return vecs
 
 
+BUCKET = None
+
+
+def bucket():
+    global BUCKET
+    if BUCKET is None:
+        from .outbox import TokenBucket
+        rate = config.EDGE_SYNC_MAX_KBPS * 1024
+        BUCKET = TokenBucket(rate, burst=max(rate, 64 * 1024) if rate else None)
+    return BUCKET
+
+
+def edge_outbox_store():
+    from .outbox import Outbox
+    return Outbox(os.path.join(config.EDGE_HOME, "outbox.sqlite"), batch_items=config.EDGE_OUTBOX_BATCH,
+                  batch_bytes=config.EDGE_OUTBOX_BATCH_KB * 1024, item_max_bytes=config.EDGE_OUTBOX_ITEM_MAX_KB * 1024,
+                  retry_base_s=config.EDGE_RETRY_BASE_S, retry_max_s=config.EDGE_RETRY_MAX_S)
+
+
+def _outbox_summary() -> Optional[dict]:
+    if not config.EDGE_OUTBOX:
+        return None
+    try:
+        st = edge_outbox_store().status(list_limit=3)
+    except Exception as exc:  # noqa: BLE001
+        return {"error": str(exc)[:200]}
+    return {k: st[k] for k in ("pending", "retrying", "dead", "oldest_pending_age_s", "next_attempt",
+                               "last_acknowledged")}
+
+
+class Link:
+    """Whether the last contact with core NEXA worked; a change to 'up' releases the backlog."""
+    up: Optional[bool] = None
+
+
+async def outbox_cycle(transport=None) -> Optional[dict]:
+    """One store-and-forward cycle: if the link was down, probe it (an empty batch) and, when it
+    answers, make every waiting record due; then send everything due, in order, throttled."""
+    from .outbox import http_transport
+    if not (config.EDGE_OUTBOX and config.EDGE_CORE_URL and config.EDGE_CORE_TOKEN):
+        return None
+    ob = edge_outbox_store()
+    tr = transport or http_transport(config.EDGE_CORE_URL, config.EDGE_CORE_TOKEN)
+    if Link.up is not True:
+        try:
+            status, _ = await tr({"epoch": ob.epoch, "items": []})
+            reachable = status == 200
+        except Exception:  # noqa: BLE001
+            reachable = False
+        if reachable:
+            ob.reconnected()
+            Link.up = True
+        else:
+            Link.up = False
+            return {"link": "down"}
+    r = await ob.drain(tr, bucket())
+    Link.up = r.error is None
+    return {"link": "up" if Link.up else "down", **r.__dict__}
+
+
+def enqueue_report() -> None:
+    """Counts only, through the outbox: a report made offline is delivered later, once."""
+    from .edgestore import current_version
+    try:
+        edge_outbox_store().enqueue("reports", "report", {
+            "version": current_version(config.EDGE_HOME), "routes": dict(COUNTS["routes"]),
+            "statuses": dict(COUNTS["statuses"]), "cache_hits": CACHE.hits,
+            "period": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+    except Exception:  # noqa: BLE001 - a report is never worth breaking the loop
+        pass
+
+
 async def _sync_forever() -> None:
-    """Pull on a schedule; a failed pull (offline, bad package) changes nothing
-    and is retried next time. Sends a counts-only report after each pull."""
+    """Pull on a schedule (a failed pull changes nothing and is retried next time), and run the
+    outbox every NEXA_EDGE_OUTBOX_INTERVAL_S so records go out soon after the link returns."""
     import asyncio
 
     from .sync import SyncError, pull
+    last_pull, last_prune = 0.0, 0.0
     while True:
+        now = time.time()
+        if now - last_pull >= config.EDGE_SYNC_INTERVAL_S:
+            last_pull = now
+            try:
+                await pull(config.EDGE_HOME, config.EDGE_CORE_URL, config.EDGE_CORE_TOKEN, sync_key(),
+                           config.EDGE_SCHOOL_ID, probe=embed_probe, reembed=reembed_fn(), bucket=bucket())
+            except (SyncError, RuntimeError):
+                pass
+            except Exception:  # noqa: BLE001 - never let the loop die
+                pass
+            if config.EDGE_OUTBOX:
+                enqueue_report()
+            else:
+                await send_report()
         try:
-            await pull(config.EDGE_HOME, config.EDGE_CORE_URL, config.EDGE_CORE_TOKEN, sync_key(),
-                       config.EDGE_SCHOOL_ID, probe=embed_probe, reembed=reembed_fn())
-            await send_report()
-        except (SyncError, RuntimeError):
+            await outbox_cycle()
+            if now - last_prune > 86400:
+                edge_outbox_store().prune(config.EDGE_OUTBOX_KEEP_DAYS)
+                last_prune = now
+        except Exception:  # noqa: BLE001
             pass
-        except Exception:  # noqa: BLE001 - never let the loop die
-            pass
-        await asyncio.sleep(config.EDGE_SYNC_INTERVAL_S)
+        await asyncio.sleep(max(5, min(config.EDGE_OUTBOX_INTERVAL_S, config.EDGE_SYNC_INTERVAL_S)))
 
 
 async def send_report() -> None:

@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import time
 import os
 import sys
 
@@ -141,6 +142,41 @@ def _status(a) -> int:
     return 0
 
 
+async def _outbox(a) -> int:
+    from . import web
+    if a.action == "inbox":                       # on core NEXA: what each school has delivered
+        st = web.core_inbox().status()
+        print(json.dumps(st, indent=1))
+        return 0
+    ob = web.edge_outbox_store()
+    if a.action == "enqueue-probe":
+        for n in range(a.count):
+            ob.enqueue("probe", "probe", {"n": n, "run": a.run, "at": int(time.time())})
+        print(f"enqueued {a.count} probe record(s) on stream 'probe'")
+    elif a.action == "send":
+        web.Link.up = None                        # probe the link first, like the service does
+        r = await web.outbox_cycle()
+        print(json.dumps(r))
+    elif a.action == "requeue":
+        new = ob.requeue_dead(a.ids.split(",") if a.ids else None)
+        print(f"requeued {len(new)} rejected record(s)")
+    st = ob.status()
+    if a.json:
+        print(json.dumps(st, indent=1))
+        return 0
+    print(f"outbox (epoch {st['epoch'][:8]}): pending {st['pending']}, retrying {st['retrying']}, "
+          f"rejected {st['dead']}, oldest pending {st['oldest_pending_age_s']}s, next attempt {st['next_attempt']}, "
+          f"last acknowledged {st['last_acknowledged']}")
+    for s_, c in sorted(st["streams"].items()):
+        print(f"  {s_:10} " + ", ".join(f"{k} {v}" for k, v in c.items() if v))
+    for f in st["retrying_records"]:
+        print(f"  retrying {f['stream']}#{f['seq']} ({f['kind']}): attempts {f['attempts']}, next {f['next_attempt']}, "
+              f"last error: {f['last_error']}")
+    for d in st["dead_records"]:
+        print(f"  REJECTED {d['stream']}#{d['seq']} ({d['kind']}) {d['id']}: {d['reason']}")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -162,7 +198,15 @@ def main() -> int:
                                                                          help="skip the embedding model check")
     sub.add_parser("rollback").set_defaults(no_probe=True)
     sub.add_parser("status")
+    o = sub.add_parser("outbox", help="store-and-forward queue to core NEXA (NEXA-M5-004)")
+    o.add_argument("action", choices=["status", "send", "requeue", "enqueue-probe", "inbox"])
+    o.add_argument("--ids", help="requeue: comma-separated record ids (default: all rejected)")
+    o.add_argument("--count", type=int, default=1, help="enqueue-probe: how many probe records")
+    o.add_argument("--run", default="", help="enqueue-probe: run label")
+    o.add_argument("--json", action="store_true")
     a = ap.parse_args()
+    if a.cmd == "outbox":
+        return asyncio.run(_outbox(a))
     if a.cmd == "build":
         return asyncio.run(_build(a))
     if a.cmd == "school-key":
