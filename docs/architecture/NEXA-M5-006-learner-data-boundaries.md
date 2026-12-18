@@ -109,6 +109,12 @@ behaviour.
 | X2 | Web search | the search query derived from the user's question | Answering questions about current information when the user asks for it | personal-minor | **minimise** | as L1 / held by the search provider under its terms | User-initiated; the query only, never the user's identity; refused while offline (M5-002). A learner may type personal details into a query, so the owner decides per school whether web search stays on (proposed: on for teachers, owner to confirm for students) | School principal | Query text only, to DuckDuckGo; can be switched off per school if the owner prefers | needs-decision |
 | X3 | Reading a web page the user gives | the URL the user pasted | Summarising a page the user chose | internal | **sync** | as L1 / none | User-initiated; no identity sent | School principal | An HTTP GET of that URL only; refused while offline | configured |
 
+#### Core → outside services
+
+| ID | Flow | Data | Purpose | Sensitivity | Treatment | Retention (school / core) | Lawful / policy basis | Owner | Permitted sync behaviour | Status |
+|---|---|---|---|---|---|---|---|---|---|---|
+| K4 | Core chat answers from OpenAI (gpt-4o) | general questions with the recent conversation; text of documents users upload; web page text a user asks about; asker's role as audience guidance | General, document and web-page answers in the core chat (core.edunex LMS widget); curriculum answers stay on the DGX | personal-minor | **prohibited-by-default** | n/a (core only) / core chat log as L1; at OpenAI under its API terms, outside PNG | No recorded approval. ON at core as of 18 Dec 2026 (OPENAI_API_KEY set in /etc/nexa/nexa.env). Learners' questions and uploads go to a third party abroad; PNG has no cross-border rule yet, so the owner decides: approve (and record), or remove the key so the local model answers | EduNeX data owner with the NEXA programme owner | No user email or name is sent; the content itself can identify a learner. Removing the key switches every path to the local model | needs-decision |
+
 #### Kept at the school only
 
 | ID | Flow | Data | Purpose | Sensitivity | Treatment | Retention (school / core) | Lawful / policy basis | Owner | Permitted sync behaviour | Status |
@@ -216,5 +222,5 @@ An incident is any of these:
 1. Retention: 365 days for conversations and 30 days for uploads.
 2. Whether students keep web search (X2).
 3. The retention, encryption and access for the school LMS backups (E8), which EduNeX operations owns.
-4. Whether the core may keep using OpenAI for general answers (X1 at core).
+4. **OpenAI at the core (K4), the most urgent.** It is ON today without a recorded approval: general questions with conversation history, uploaded documents and web pages go to gpt-4o. Approve and record it, or remove `OPENAI_API_KEY` from `/etc/nexa/nexa.env` so the local model answers.
 5. Who the safeguarding lead is.

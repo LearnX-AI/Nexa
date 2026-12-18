@@ -623,6 +623,33 @@
         "v1/edge/inbox.py prune"
       ],
       "status": "enforced"
+    },
+    {
+      "id": "K4",
+      "name": "Core chat answers from OpenAI (gpt-4o)",
+      "direction": "central→external",
+      "category": "transcript",
+      "data": [
+        "general questions with the recent conversation",
+        "text of documents users upload",
+        "web page text a user asks about",
+        "asker's role as audience guidance"
+      ],
+      "purpose": "General, document and web-page answers in the core chat (core.edunex LMS widget); curriculum answers stay on the DGX",
+      "sensitivity": "personal-minor",
+      "treatment": "prohibited-by-default",
+      "retention_edge": "n/a (core only)",
+      "retention_central": "core chat log as L1; at OpenAI under its API terms, outside PNG",
+      "basis": "No recorded approval. ON at core as of 18 Dec 2026 (OPENAI_API_KEY set in /etc/nexa/nexa.env). Learners' questions and uploads go to a third party abroad; PNG has no cross-border rule yet, so the owner decides: approve (and record), or remove the key so the local model answers",
+      "owner": "EduNeX data owner with the NEXA programme owner",
+      "sync_behaviour": "No user email or name is sent; the content itself can identify a learner. Removing the key switches every path to the local model",
+      "v0_markers": [
+        "ChatOpenAI("
+      ],
+      "enforced_by": [
+        "main.py: llm_general only when OPENAI_API_KEY is set"
+      ],
+      "status": "needs-decision"
     }
   ]
 }

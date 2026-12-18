@@ -25,7 +25,7 @@ REG = json.loads((ROOT / "docs/architecture/NEXA-M5-006-data-flows.json").read_t
 FLOWS = REG["flows"]
 REQUIRED = ["id", "name", "direction", "category", "data", "purpose", "sensitivity", "treatment",
             "retention_edge", "retention_central", "basis", "owner", "sync_behaviour", "status"]
-DIRECTIONS = {"edge→central", "central→edge", "edge→external", "local (edge)", "local (central)"}
+DIRECTIONS = {"edge→central", "central→edge", "edge→external", "central→external", "local (edge)", "local (central)"}
 CATEGORIES = {"learner", "teacher", "usage", "transcript", "assessment", "analytics", "operational",
               "identity", "content"}
 
@@ -56,7 +56,7 @@ def test_both_directions_and_all_required_categories_are_covered():
 
 def test_sensitive_learner_data_never_syncs_freely():
     for f in FLOWS:
-        if f["direction"] in ("edge→central", "edge→external") and f["sensitivity"] == "personal-minor":
+        if f["direction"] in ("edge→central", "edge→external", "central→external") and f["sensitivity"] == "personal-minor":
             assert f["treatment"] in {"pseudonymise", "minimise", "aggregate", "prohibited", "prohibited-by-default"}, f["id"]
         if f["category"] in {"transcript", "assessment"} and f["direction"] == "local (edge)":
             assert f["treatment"] in {"local-only", "prohibited"}, f["id"]

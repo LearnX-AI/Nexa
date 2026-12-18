@@ -20,6 +20,7 @@ BEGIN, END = "<!-- BEGIN data-flow matrix (generated) -->", "<!-- END data-flow 
 SECTIONS = [("edge→central", "Edge → central (school node to core)"),
             ("central→edge", "Central → edge (core to school)"),
             ("edge→external", "Edge → outside services"),
+            ("central→external", "Core → outside services"),
             ("local (edge)", "Kept at the school only"),
             ("local (central)", "Kept at the core only")]
 
