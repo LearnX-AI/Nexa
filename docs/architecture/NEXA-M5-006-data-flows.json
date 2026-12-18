@@ -1,0 +1,628 @@
+{
+  "schema": "nexa.data-flows/1.0",
+  "document": "docs/architecture/NEXA-M5-006-learner-data-boundaries.md",
+  "review": {
+    "status": "submitted for review",
+    "prepared_by": "NEXA engineering",
+    "prepared_on": "2026-12-18",
+    "reviewer": "NEXA programme owner (Mr. Chandana) with the EduNeX data owner",
+    "reviewed_on": null,
+    "note": "Retention periods and lawful/policy bases marked 'proposed' take effect when the reviewer approves them; until then the stricter of the current behaviour and the proposal applies."
+  },
+  "treatments": {
+    "local-only": "stays on the school's servers; never synchronised",
+    "sync": "may synchronise, as listed, without further transformation",
+    "aggregate": "leaves the school only as counts, never record by record",
+    "pseudonymise": "leaves the school only with the person replaced by a pseudonymous id; no email, name or content",
+    "minimise": "leaves only as the minimum content the user's own request needs (e.g. a search query), with no identity attached",
+    "prohibited": "must not leave the school (or the core)",
+    "prohibited-by-default": "off unless the owner approves it for a school, recorded in this registry"
+  },
+  "sensitivity": {
+    "public": "approved for publication",
+    "internal": "operational, no personal data",
+    "personal": "identifies an adult (teacher, staff)",
+    "personal-minor": "identifies or concerns a learner; learners include children",
+    "sensitive": "personal data whose misuse could seriously harm (distress, welfare, assessment outcomes)"
+  },
+  "flows": [
+    {
+      "id": "E1",
+      "name": "Package events",
+      "direction": "edge→central",
+      "category": "operational",
+      "data": [
+        "package installed/refused/offline/download events",
+        "version, sources and chunk counts, reasons"
+      ],
+      "purpose": "Core knows which curriculum each school serves and whether updates fail",
+      "sensitivity": "internal",
+      "treatment": "sync",
+      "retention_edge": "sync log kept; outbox copy 30 days after acknowledgement",
+      "retention_central": "365 days (proposed)",
+      "basis": "Operation of the service under the EduNeX/NDoE engagement; no personal data",
+      "owner": "NEXA operations",
+      "sync_behaviour": "Outbox stream 'sync', kind 'sync_event'; exactly once, in order (M5-004); unknown fields dropped by the inbox",
+      "outbox_stream": "sync",
+      "inbox_kind": "sync_event",
+      "enforced_by": [
+        "v1/edge/sync.py _log",
+        "v1/edge/inbox.py validate SYNC_EVENT_KEYS"
+      ],
+      "status": "enforced"
+    },
+    {
+      "id": "E2",
+      "name": "Usage reports",
+      "direction": "edge→central",
+      "category": "usage",
+      "data": [
+        "package version",
+        "answers by route and status (counts)",
+        "cache hits (count)",
+        "reporting period"
+      ],
+      "purpose": "Capacity planning and service health across schools",
+      "sensitivity": "internal",
+      "treatment": "aggregate",
+      "retention_edge": "counters in memory; outbox copy 30 days after acknowledgement",
+      "retention_central": "3 years (proposed)",
+      "basis": "Operation of the service; counts only, no personal data",
+      "owner": "NEXA operations",
+      "sync_behaviour": "Outbox stream 'reports', kind 'report'; the inbox keeps only the listed count fields",
+      "outbox_stream": "reports",
+      "inbox_kind": "report",
+      "enforced_by": [
+        "v1/edge/web.py enqueue_report",
+        "v1/edge/inbox.py REPORT_KEYS"
+      ],
+      "status": "enforced"
+    },
+    {
+      "id": "E3",
+      "name": "Identity decisions taken offline",
+      "direction": "edge→central",
+      "category": "identity",
+      "data": [
+        "pseudonymous subject (moodle:<id>)",
+        "roles granted provisionally or withheld",
+        "event and time"
+      ],
+      "purpose": "Oversight: no privilege expands silently while a school is offline (M5-005)",
+      "sensitivity": "personal-minor",
+      "treatment": "pseudonymise",
+      "retention_edge": "identity audit 365 days (proposed)",
+      "retention_central": "365 days (proposed)",
+      "basis": "Security and access control of the service (ADR-0005)",
+      "owner": "School principal (local); NEXA security (central)",
+      "sync_behaviour": "Outbox stream 'identity', kind 'identity_event'; subject only, never email, name or chat content",
+      "outbox_stream": "identity",
+      "inbox_kind": "identity_event",
+      "enforced_by": [
+        "v1/edge/identity.py _event",
+        "v1/edge/inbox.py IDENTITY_EVENTS"
+      ],
+      "status": "enforced"
+    },
+    {
+      "id": "E4",
+      "name": "Revocations made at the school",
+      "direction": "edge→central",
+      "category": "identity",
+      "data": [
+        "subject or email of the revoked account",
+        "not_before, until",
+        "reason"
+      ],
+      "purpose": "A revoked account stays revoked if the node is rebuilt, and core sees revocations",
+      "sensitivity": "personal",
+      "treatment": "sync",
+      "retention_edge": "while in force, then 2 years (proposed)",
+      "retention_central": "while in force, then 2 years (proposed)",
+      "basis": "Security of the service; the email is needed only when the revocation is by email",
+      "owner": "School principal",
+      "sync_behaviour": "Outbox stream 'identity', kind 'revocation'; given back to the school's nodes on reconnection",
+      "outbox_stream": "identity",
+      "inbox_kind": "revocation",
+      "enforced_by": [
+        "v1/edge/identity.py revoke",
+        "v1/edge/inbox.py validate"
+      ],
+      "status": "enforced"
+    },
+    {
+      "id": "E5",
+      "name": "Reconnection probes",
+      "direction": "edge→central",
+      "category": "operational",
+      "data": [
+        "synthetic record number and run label"
+      ],
+      "purpose": "Testing store-and-forward (outbox_check.sh)",
+      "sensitivity": "internal",
+      "treatment": "sync",
+      "retention_edge": "30 days after acknowledgement",
+      "retention_central": "90 days (proposed)",
+      "basis": "Service testing; no personal data",
+      "owner": "NEXA operations",
+      "sync_behaviour": "Outbox stream 'probe', kind 'probe'; the inbox accepts only n, run, at",
+      "outbox_stream": "probe",
+      "inbox_kind": "probe",
+      "enforced_by": [
+        "v1/edge/inbox.py validate"
+      ],
+      "status": "enforced"
+    },
+    {
+      "id": "E6",
+      "name": "Questions forwarded to core for an answer (core_first)",
+      "direction": "edge→central",
+      "category": "transcript",
+      "data": [
+        "question text",
+        "asker's role (student/teacher)",
+        "school id",
+        "filters and course context"
+      ],
+      "purpose": "A better answer from core's larger model when the school chooses core_first",
+      "sensitivity": "personal-minor",
+      "treatment": "prohibited-by-default",
+      "retention_edge": "answer cache, per package version, 24 hours",
+      "retention_central": "not stored by the knowledge service beyond request handling; service logs per M3-008",
+      "basis": "Off by default (NEXA_EDGE_ANSWER_ROUTE=local). Enabling it for a school needs the owner's approval, recorded here, because a learner's question can contain personal details",
+      "owner": "School principal with the EduNeX data owner",
+      "sync_behaviour": "Never carries the learner's identity: question, role and school only (M2-009)",
+      "endpoints": [
+        "POST /v1/knowledge/answer (forwarded)"
+      ],
+      "enforced_by": [
+        "v1/knowledge/config.py EDGE_ANSWER_ROUTE default local",
+        "v1/edge/web.py forward_answer"
+      ],
+      "status": "configured"
+    },
+    {
+      "id": "E7",
+      "name": "School LMS content events",
+      "direction": "edge→central",
+      "category": "content",
+      "data": [
+        "course content teachers publish (pages, files, lessons) with its course and school"
+      ],
+      "purpose": "A school's own approved lessons reach core for approval and come back in its package",
+      "sensitivity": "personal",
+      "treatment": "sync",
+      "retention_edge": "as in the school's LMS",
+      "retention_central": "while the content is active; withdrawn content deleted from indexes (M2-007)",
+      "basis": "Teachers' published course material, under the school's LMS terms; no learner records (users=0)",
+      "owner": "School principal (content); NEXA curriculum steward (approval)",
+      "sync_behaviour": "Moodle plugin 2.x outbox to core (M2-007), passed through the node; not active at the schools yet (plugin 1.2)",
+      "endpoints": [
+        "/v1/knowledge/lms/* (pass-through)"
+      ],
+      "enforced_by": [
+        "v1/knowledge/lms_sync.py",
+        "v1/edge/web.py _proxy_lms"
+      ],
+      "status": "configured"
+    },
+    {
+      "id": "E8",
+      "name": "School LMS server backups",
+      "direction": "edge→central",
+      "category": "learner",
+      "data": [
+        "the school LMS's backup: may include learner accounts, enrolments, grades, submissions and forum posts"
+      ],
+      "purpose": "Disaster recovery of the school's LMS",
+      "sensitivity": "sensitive",
+      "treatment": "sync",
+      "retention_edge": "as configured by EduNeX operations",
+      "retention_central": "to be set by the EduNeX data owner (needs decision)",
+      "basis": "EduNeX operations of the school LMS; outside NEXA, listed so the matrix covers every flow leaving the school",
+      "owner": "EduNeX operations (not NEXA)",
+      "sync_behaviour": "Nightly script on the school LMS server (e.g. /usr/local/sbin/pomnsoe-backup.sh); must be encrypted in transit and at rest, access-restricted, and have a retention period",
+      "enforced_by": [],
+      "status": "needs-decision"
+    },
+    {
+      "id": "L1",
+      "name": "Chat transcripts at the school",
+      "direction": "local (edge)",
+      "category": "transcript",
+      "data": [
+        "user email and name",
+        "questions and answers",
+        "ratings",
+        "generated images and PDFs",
+        "share links"
+      ],
+      "purpose": "Chat history, conversation memory and sharing for the user",
+      "sensitivity": "personal-minor",
+      "treatment": "local-only",
+      "retention_edge": "365 days from the last message (proposed), then deleted by v0_retention; on request, a user's chats are erased",
+      "retention_central": "none: never synchronised",
+      "basis": "Providing the learning service the school offers its learners; transcripts may hold personal details a learner types",
+      "owner": "School principal",
+      "sync_behaviour": "Must not leave the school by default. No outbox stream, inbox kind or endpoint carries transcripts",
+      "enforced_by": [
+        "no transcript stream exists (test_no_transcript_leaves_the_school)",
+        "v1/tools/v0_retention.py"
+      ],
+      "status": "enforced"
+    },
+    {
+      "id": "L2",
+      "name": "Uploaded documents at the school",
+      "direction": "local (edge)",
+      "category": "learner",
+      "data": [
+        "files users upload to a chat and the text extracted from them"
+      ],
+      "purpose": "Answering questions about the user's own document",
+      "sensitivity": "personal-minor",
+      "treatment": "local-only",
+      "retention_edge": "30 days (proposed), then deleted by v0_retention",
+      "retention_central": "none",
+      "basis": "Providing the service; the user chose to upload",
+      "owner": "School principal",
+      "sync_behaviour": "Must not leave the school",
+      "enforced_by": [
+        "v1/tools/v0_retention.py"
+      ],
+      "status": "enforced"
+    },
+    {
+      "id": "L3",
+      "name": "Per-user remembered terms",
+      "direction": "local (edge)",
+      "category": "learner",
+      "data": [
+        "email → terms the user defined (e.g. 'DOE stands for ...')"
+      ],
+      "purpose": "Remembering a user's own definitions across chats",
+      "sensitivity": "personal-minor",
+      "treatment": "local-only",
+      "retention_edge": "until the user's chats are erased, or 365 days without use (proposed)",
+      "retention_central": "none",
+      "basis": "Providing the service",
+      "owner": "School principal",
+      "sync_behaviour": "Must not leave the school",
+      "enforced_by": [
+        "v1/tools/v0_retention.py --erase-user"
+      ],
+      "status": "enforced"
+    },
+    {
+      "id": "L4",
+      "name": "Node identity state and revocations",
+      "direction": "local (edge)",
+      "category": "identity",
+      "data": [
+        "pseudonymous subjects, confirmed and provisional roles, identity audit, revocations"
+      ],
+      "purpose": "Offline access control (M5-005)",
+      "sensitivity": "personal",
+      "treatment": "local-only",
+      "retention_edge": "identity audit 365 days (proposed); revocations while in force, then 2 years",
+      "retention_central": "events and revocations as E3/E4",
+      "basis": "Security of the service",
+      "owner": "School principal",
+      "sync_behaviour": "Only the E3/E4 records leave",
+      "enforced_by": [
+        "v1/edge/identity.py"
+      ],
+      "status": "enforced"
+    },
+    {
+      "id": "L5",
+      "name": "Assessment results and marks",
+      "direction": "local (edge)",
+      "category": "assessment",
+      "data": [
+        "marks, grades, assessment outcomes"
+      ],
+      "purpose": "None in NEXA: NEXA keeps no marks (M4-005); they stay in the school's LMS",
+      "sensitivity": "sensitive",
+      "treatment": "prohibited",
+      "retention_edge": "not held by NEXA",
+      "retention_central": "not held by NEXA",
+      "basis": "NEXA-GOV-001 section 4: a learner-data model must be approved before NEXA may hold marks",
+      "owner": "School principal (in the LMS)",
+      "sync_behaviour": "Must not be synchronised by NEXA; assessment drafts reviewed by teachers carry no marks",
+      "enforced_by": [
+        "M4-005: no marks stored",
+        "v1/edge/inbox.py: no assessment kind"
+      ],
+      "status": "enforced"
+    },
+    {
+      "id": "L6",
+      "name": "Welfare and distress escalations",
+      "direction": "local (edge)",
+      "category": "learner",
+      "data": [
+        "that a learner was pointed to a person (helpline or teacher)"
+      ],
+      "purpose": "Getting a learner in distress to a human; teacher and child protection procedures",
+      "sensitivity": "sensitive",
+      "treatment": "prohibited",
+      "retention_edge": "as the school's child protection procedure decides; NEXA records ids only (M4-001 TP-ESC)",
+      "retention_central": "none",
+      "basis": "Duty of care; handled by the school's child protection procedure, not by NEXA analytics",
+      "owner": "School principal (child protection focal point)",
+      "sync_behaviour": "Must not leave the school through NEXA; never included in reports or analytics",
+      "enforced_by": [
+        "M4-001 TP-ESC-01..04",
+        "v1/edge/inbox.py: no escalation kind"
+      ],
+      "status": "enforced"
+    },
+    {
+      "id": "X1",
+      "name": "General-knowledge answers from an external model (OpenAI)",
+      "direction": "edge→external",
+      "category": "transcript",
+      "data": [
+        "the question and conversation context"
+      ],
+      "purpose": "General answers from gpt-4o when a server has an OpenAI key",
+      "sensitivity": "personal-minor",
+      "treatment": "prohibited-by-default",
+      "retention_edge": "as L1",
+      "retention_central": "held by the provider under its terms, outside PNG",
+      "basis": "Not permitted at schools without the owner's approval: it sends learners' questions to a third party abroad; PNG has no cross-border transfer rule yet, so this is a policy decision",
+      "owner": "EduNeX data owner",
+      "sync_behaviour": "Off unless OPENAI_API_KEY is set; school nodes run without it (general answers from the local model)",
+      "v0_markers": [
+        "ChatOpenAI("
+      ],
+      "enforced_by": [
+        "main.py: llm_general only when OPENAI_API_KEY is set",
+        "school node env check (outbox_check/inventory)"
+      ],
+      "status": "configured"
+    },
+    {
+      "id": "X2",
+      "name": "Web search",
+      "direction": "edge→external",
+      "category": "transcript",
+      "data": [
+        "the search query derived from the user's question"
+      ],
+      "purpose": "Answering questions about current information when the user asks for it",
+      "sensitivity": "personal-minor",
+      "treatment": "minimise",
+      "retention_edge": "as L1",
+      "retention_central": "held by the search provider under its terms",
+      "basis": "User-initiated; the query only, never the user's identity; refused while offline (M5-002). A learner may type personal details into a query, so the owner decides per school whether web search stays on (proposed: on for teachers, owner to confirm for students)",
+      "owner": "School principal",
+      "sync_behaviour": "Query text only, to DuckDuckGo; can be switched off per school if the owner prefers",
+      "v0_markers": [
+        "fetch_web_results",
+        "gather_web_context",
+        "DDGS("
+      ],
+      "enforced_by": [
+        "main.py looks_like_web_query / internet_available"
+      ],
+      "status": "needs-decision"
+    },
+    {
+      "id": "X3",
+      "name": "Reading a web page the user gives",
+      "direction": "edge→external",
+      "category": "operational",
+      "data": [
+        "the URL the user pasted"
+      ],
+      "purpose": "Summarising a page the user chose",
+      "sensitivity": "internal",
+      "treatment": "sync",
+      "retention_edge": "as L1",
+      "retention_central": "none",
+      "basis": "User-initiated; no identity sent",
+      "owner": "School principal",
+      "sync_behaviour": "An HTTP GET of that URL only; refused while offline",
+      "v0_markers": [
+        "fetch_page_text"
+      ],
+      "enforced_by": [
+        "main.py fetch_page_text"
+      ],
+      "status": "configured"
+    },
+    {
+      "id": "X4",
+      "name": "Image generation on the central image server",
+      "direction": "edge→central",
+      "category": "transcript",
+      "data": [
+        "the image prompt"
+      ],
+      "purpose": "Illustrations",
+      "sensitivity": "personal-minor",
+      "treatment": "prohibited-by-default",
+      "retention_edge": "generated images as L1",
+      "retention_central": "transient on the image server",
+      "basis": "Off at school nodes (NEXA_IMAGES=off, M5-002); on the core only",
+      "owner": "NEXA operations",
+      "sync_behaviour": "No prompt leaves a school while NEXA_IMAGES=off",
+      "v0_markers": [
+        "generate_image_task",
+        "IMAGE_DGX_URL"
+      ],
+      "enforced_by": [
+        "main.py IMAGE_FEATURE_ENABLED"
+      ],
+      "status": "configured"
+    },
+    {
+      "id": "C1",
+      "name": "Knowledge packages",
+      "direction": "central→edge",
+      "category": "content",
+      "data": [
+        "approved curriculum: national and the school's own; metadata and vectors"
+      ],
+      "purpose": "Offline curriculum answers",
+      "sensitivity": "public",
+      "treatment": "sync",
+      "retention_edge": "current and previous version",
+      "retention_central": "all versions while supported",
+      "basis": "Approved curriculum content; declares itself free of learner data or is refused (M5-003)",
+      "owner": "NEXA curriculum steward",
+      "sync_behaviour": "Signed, verified, never another school's content (M5-003)",
+      "endpoints": [
+        "GET /v1/edge/packages/{school}/latest",
+        "GET /v1/edge/packages/{school}/{version}/bundle"
+      ],
+      "enforced_by": [
+        "v1/edge/package.py",
+        "v1/edge/sync.py install"
+      ],
+      "status": "enforced"
+    },
+    {
+      "id": "C2",
+      "name": "Revocations from core",
+      "direction": "central→edge",
+      "category": "identity",
+      "data": [
+        "subject or email, not_before, until, reason"
+      ],
+      "purpose": "Core can suspend an account at every node of a school",
+      "sensitivity": "personal",
+      "treatment": "sync",
+      "retention_edge": "as L4",
+      "retention_central": "while in force, then 2 years",
+      "basis": "Security of the service",
+      "owner": "NEXA security",
+      "sync_behaviour": "Pulled on reconnection; only that school's; merged, never removed",
+      "endpoints": [
+        "GET /v1/edge/identity/{school}/revocations"
+      ],
+      "enforced_by": [
+        "v1/edge/web.py core_revocations"
+      ],
+      "status": "enforced"
+    },
+    {
+      "id": "C3",
+      "name": "EduNeX course content sync",
+      "direction": "central→edge",
+      "category": "content",
+      "data": [
+        "course backups without user data (users=0): sections, files, activities"
+      ],
+      "purpose": "Schools teach the EduNeX courses",
+      "sensitivity": "public",
+      "treatment": "sync",
+      "retention_edge": "replaced nightly",
+      "retention_central": "staging copies deleted after upload; S3 per EduNeX operations",
+      "basis": "EduNeX course content",
+      "owner": "EduNeX operations",
+      "sync_behaviour": "No learner data: backups are made with users=0, restores keep the school's enrolments, roles and groups",
+      "enforced_by": [
+        "/opt/edunex-sync/backup_courses.php users=0",
+        "restore_courses_keepimage.php users=0"
+      ],
+      "status": "enforced"
+    },
+    {
+      "id": "C4",
+      "name": "Code and model releases",
+      "direction": "central→edge",
+      "category": "operational",
+      "data": [
+        "NEXA code from GitHub (read-only deploy key)",
+        "model weights from the Ollama registry"
+      ],
+      "purpose": "Updating the school node",
+      "sensitivity": "public",
+      "treatment": "sync",
+      "retention_edge": "current and backup copies",
+      "retention_central": "git history",
+      "basis": "Operation of the service",
+      "owner": "NEXA operations",
+      "sync_behaviour": "Pulled by the node; nothing about users is sent",
+      "enforced_by": [
+        "read-only deploy key",
+        "guarded deploy (fingerprints)"
+      ],
+      "status": "enforced"
+    },
+    {
+      "id": "K1",
+      "name": "Agent runs, messages and traces (core)",
+      "direction": "local (central)",
+      "category": "transcript",
+      "data": [
+        "requests and outputs of agent workflows",
+        "pseudonymised users in traces (M3-008)"
+      ],
+      "purpose": "Running the M4 agents; audit and oversight",
+      "sensitivity": "personal-minor",
+      "treatment": "pseudonymise",
+      "retention_edge": "not held at schools",
+      "retention_central": "run state 30 days (M3-006); message log per the audit retention policy (NEXA-GOV-001)",
+      "basis": "Providing the agents; audit",
+      "owner": "NEXA programme owner",
+      "sync_behaviour": "Stays on core; traces carry keyed-hash user ids",
+      "enforced_by": [
+        "v1/agent_runtime/state/purge.py",
+        "v1/observability redaction"
+      ],
+      "status": "enforced"
+    },
+    {
+      "id": "K2",
+      "name": "School insights (core)",
+      "direction": "local (central)",
+      "category": "analytics",
+      "data": [
+        "approved aggregate datasets loaded by a data steward"
+      ],
+      "purpose": "Explainable school insights for authorised staff (M4-008)",
+      "sensitivity": "internal",
+      "treatment": "aggregate",
+      "retention_edge": "none",
+      "retention_central": "per dataset approval",
+      "basis": "Aggregates only; small-cell suppression and rounding (M4-008); national analytics aggregates only (NEXA-GOV-001 B4)",
+      "owner": "Data steward",
+      "sync_behaviour": "No learner-level rows",
+      "enforced_by": [
+        "v1/tool_gateway/insights"
+      ],
+      "status": "enforced"
+    },
+    {
+      "id": "K3",
+      "name": "School-node inbox (core)",
+      "direction": "local (central)",
+      "category": "operational",
+      "data": [
+        "E1–E5 as received"
+      ],
+      "purpose": "Exactly-once store of what school nodes send",
+      "sensitivity": "personal",
+      "treatment": "sync",
+      "retention_edge": "n/a",
+      "retention_central": "per kind, as E1–E5; pruned by edge.cli outbox prune-inbox",
+      "basis": "As E1–E5",
+      "owner": "NEXA operations",
+      "sync_behaviour": "Only the listed kinds and fields are stored; rejected records keep the reason, not the content",
+      "endpoints": [
+        "POST /v1/edge/inbox",
+        "GET /v1/edge/inbox/status",
+        "POST /v1/edge/reports"
+      ],
+      "enforced_by": [
+        "v1/edge/inbox.py validate",
+        "v1/edge/inbox.py prune"
+      ],
+      "status": "enforced"
+    }
+  ]
+}
