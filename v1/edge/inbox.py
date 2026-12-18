@@ -165,6 +165,21 @@ class Inbox:
             s["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(s["updated_at"]))
         return {"streams": streams, "records": counts, "recent_rejections": rejected}
 
+    def verify(self, epoch: str) -> dict[str, Any]:
+        """For one school server's epoch: per stream, whether the committed records are exactly
+        sequence 1..committed, each once (no gap, no duplicate)."""
+        out = {}
+        with self._db() as db:
+            for node, stream, committed, school in db.execute(
+                    "SELECT node, stream, committed, school_id FROM inbox_streams WHERE epoch=?", (epoch,)):
+                rows, ids, lo, hi, rej = db.execute(
+                    "SELECT COUNT(*), COUNT(DISTINCT id), MIN(seq), MAX(seq), SUM(status='rejected') FROM inbox "
+                    "WHERE node=? AND epoch=? AND stream=?", (node, epoch, stream)).fetchone()
+                out[stream] = {"school_id": school, "node": node, "committed": committed, "rows": rows,
+                               "distinct_ids": ids, "rejected": rej or 0,
+                               "exactly_once_in_order": rows == ids == committed and lo == 1 and hi == committed}
+        return out
+
     def records(self, node: str, epoch: str, stream: str) -> list[dict]:
         with self._db() as db:
             return [dict(zip(("seq", "id", "kind", "status", "payload"), (s, i, k, st, json.loads(p)))) for s, i, k, st, p in

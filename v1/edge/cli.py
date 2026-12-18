@@ -145,7 +145,7 @@ def _status(a) -> int:
 async def _outbox(a) -> int:
     from . import web
     if a.action == "inbox":                       # on core NEXA: what each school has delivered
-        st = web.core_inbox().status()
+        st = web.core_inbox().verify(a.epoch) if a.epoch else web.core_inbox().status()
         print(json.dumps(st, indent=1))
         return 0
     ob = web.edge_outbox_store()
@@ -204,6 +204,7 @@ def main() -> int:
     o.add_argument("--count", type=int, default=1, help="enqueue-probe: how many probe records")
     o.add_argument("--run", default="", help="enqueue-probe: run label")
     o.add_argument("--json", action="store_true")
+    o.add_argument("--epoch", help="inbox (on core): check one school server's epoch, stream by stream")
     a = ap.parse_args()
     if a.cmd == "outbox":
         return asyncio.run(_outbox(a))

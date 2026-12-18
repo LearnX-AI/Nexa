@@ -372,7 +372,7 @@ def bucket():
     if BUCKET is None:
         from .outbox import TokenBucket
         rate = config.EDGE_SYNC_MAX_KBPS * 1024
-        BUCKET = TokenBucket(rate, burst=max(rate, 64 * 1024) if rate else None)
+        BUCKET = TokenBucket(rate, burst=max(rate, 4096) if rate else None)   # about one second of traffic
     return BUCKET
 
 

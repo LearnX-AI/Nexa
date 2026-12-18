@@ -205,6 +205,9 @@ def test_repeated_disconnects_lose_nothing_and_duplicate_nothing(tmp_path, seed)
             assert g["status"] == ("rejected" if rid in bad else "committed")
             if rid not in bad:
                 assert g["payload"] == payload
+    v = inbox.verify(ob.epoch)
+    assert set(v) == set(made) and all(x["exactly_once_in_order"] for x in v.values())
+    assert sum(x["rejected"] for x in v.values()) == len(bad)
 
 
 # ------------------------------------------------------------------ resumable package download
