@@ -640,7 +640,7 @@
       "treatment": "prohibited-by-default",
       "retention_edge": "n/a (core only)",
       "retention_central": "core chat log as L1; at OpenAI under its API terms, outside PNG",
-      "basis": "No recorded approval. ON at core as of 18 Dec 2026 (OPENAI_API_KEY set in /etc/nexa/nexa.env). Learners' questions and uploads go to a third party abroad; PNG has no cross-border rule yet, so the owner decides: approve (and record), or remove the key so the local model answers",
+      "basis": "Approved to stay ON at core on 18 Dec 2026 by NEXA operations, for answer quality; programme owner to confirm in review. Learners' questions and uploads go to a third party abroad; PNG has no cross-border rule yet. School nodes stay without a key (X1)",
       "owner": "EduNeX data owner with the NEXA programme owner",
       "sync_behaviour": "No user email or name is sent; the content itself can identify a learner. Removing the key switches every path to the local model",
       "v0_markers": [
@@ -649,7 +649,13 @@
       "enforced_by": [
         "main.py: llm_general only when OPENAI_API_KEY is set"
       ],
-      "status": "needs-decision"
+      "status": "configured",
+      "approval": {
+        "decision": "keep ON at core",
+        "by": "NEXA operations (PowerX)",
+        "on": "2026-12-18",
+        "confirm": "programme owner in the M5-006 review"
+      }
     }
   ]
 }

@@ -113,7 +113,7 @@ behaviour.
 
 | ID | Flow | Data | Purpose | Sensitivity | Treatment | Retention (school / core) | Lawful / policy basis | Owner | Permitted sync behaviour | Status |
 |---|---|---|---|---|---|---|---|---|---|---|
-| K4 | Core chat answers from OpenAI (gpt-4o) | general questions with the recent conversation; text of documents users upload; web page text a user asks about; asker's role as audience guidance | General, document and web-page answers in the core chat (core.edunex LMS widget); curriculum answers stay on the DGX | personal-minor | **prohibited-by-default** | n/a (core only) / core chat log as L1; at OpenAI under its API terms, outside PNG | No recorded approval. ON at core as of 18 Dec 2026 (OPENAI_API_KEY set in /etc/nexa/nexa.env). Learners' questions and uploads go to a third party abroad; PNG has no cross-border rule yet, so the owner decides: approve (and record), or remove the key so the local model answers | EduNeX data owner with the NEXA programme owner | No user email or name is sent; the content itself can identify a learner. Removing the key switches every path to the local model | needs-decision |
+| K4 | Core chat answers from OpenAI (gpt-4o) | general questions with the recent conversation; text of documents users upload; web page text a user asks about; asker's role as audience guidance | General, document and web-page answers in the core chat (core.edunex LMS widget); curriculum answers stay on the DGX | personal-minor | **prohibited-by-default** | n/a (core only) / core chat log as L1; at OpenAI under its API terms, outside PNG | Approved to stay ON at core on 18 Dec 2026 by NEXA operations, for answer quality; programme owner to confirm in review. Learners' questions and uploads go to a third party abroad; PNG has no cross-border rule yet. School nodes stay without a key (X1) | EduNeX data owner with the NEXA programme owner | No user email or name is sent; the content itself can identify a learner. Removing the key switches every path to the local model | configured |
 
 #### Kept at the school only
 
@@ -222,5 +222,5 @@ An incident is any of these:
 1. Retention: 365 days for conversations and 30 days for uploads.
 2. Whether students keep web search (X2).
 3. The retention, encryption and access for the school LMS backups (E8), which EduNeX operations owns.
-4. **OpenAI at the core (K4), the most urgent.** It is ON today without a recorded approval: general questions with conversation history, uploaded documents and web pages go to gpt-4o. Approve and record it, or remove `OPENAI_API_KEY` from `/etc/nexa/nexa.env` so the local model answers.
+4. **OpenAI at the core (K4):** kept ON by decision of NEXA operations on 18 Dec 2026. The programme owner confirms it. If it is withdrawn, remove `OPENAI_API_KEY` from `/etc/nexa/nexa.env` and restart the chat. Schools stay without a key either way.
 5. Who the safeguarding lead is.
