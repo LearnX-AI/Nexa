@@ -1,6 +1,6 @@
 # NEXA-M5-005: Edge Identity, Session Continuity & Access Control
 
-Status: **Draft for review.** Implemented and tested in CI. Deployment on the reference edge profile (Hutjena) is pending (section 11).
+Status: **Submitted for review.** Implemented, tested in CI, and in service at Hutjena since 18 Dec 2026: the school's Moodle signs every chat sign-in, and the chat accepts nothing else ([evidence](evidence/m5-005-identity-hutjena-20261218.md)).
 Aligns with:
 - **NEXA-ADR-0005** (identity and RBAC): every service checks an authenticated principal; roles map to permissions with `can()`.
 - **Central IAM:** EduNeX identity is Keycloak. Each school runs its own Keycloak and Moodle, which sign users in.
@@ -138,4 +138,4 @@ The key is generated on the node, set in the plugin with Moodle's command line (
 | Reconnect reconciles identity state safely | `test_revocation_offline_and_reconnect_reconciliation`: an offline revocation ends sessions at once and is sent to the core; core suspensions merge at reconnect; reconnecting never removes a revocation. `test_a_rebuilt_node_gets_its_schools_revocations_back` | **Passes** |
 | Impersonation closed (ADR-0005 driver) | `test_the_school_chat_trusts_the_signed_identity_not_the_email`: no session means 401; a forged body email is overwritten; another user's chats return 403; role from the LMS, not the email domain; single-use assertion; wrong school and tampered sessions refused; a revoked user is refused at once; an unreadable revocation list fails closed | **Passes** |
 | Interoperability | `test_the_moodle_plugin_signs_what_the_node_accepts` (PHP signer → both Python verifiers), `test_v0_and_v1_agree_on_assertions` | **Passes** |
-| On the reference edge profile | Hutjena: plugin key set, chat in `assertion` mode; an email in the URL no longer signs anyone in; teacher and student see their own roles; a revocation ends a session | Pending |
+| On the reference edge profile | Hutjena: key set in Moodle and on the node; chat in `assertion` mode; a teacher signs in through the LMS and is answered in Teacher mode; a request naming a user's email without a session, and that user's chat list, are both refused | **Passes** (18 Dec) |

@@ -46,10 +46,19 @@ class helper {
         // and no email; without one, the old (unsigned) launch is kept for compatibility.
         $assertionkey = trim((string) get_config('local_nexa_integration', 'assertion_key'));
         $schoolid = trim((string) get_config('local_nexa_integration', 'school_id'));
+        $url = '';
         if ($assertionkey !== '' && $schoolid !== '') {
-            $url = rtrim($base, '/') . '/?assertion='
-                . rawurlencode(assertion::make($USER, $assertionkey, $schoolid));
-        } else {
+            try {
+                $url = rtrim($base, '/') . '/?assertion='
+                    . rawurlencode(assertion::make($USER, $assertionkey, $schoolid));
+            } catch (\Throwable $e) {
+                // Never break the LMS page: fall back to the old launch (an assertion-mode
+                // chat then asks the user to sign in through the LMS again).
+                debugging('NEXA assertion failed: ' . $e->getMessage(), DEBUG_DEVELOPER);
+                $url = '';
+            }
+        }
+        if ($url === '') {
             $url = rtrim($base, '/')
                 . '/?email=' . rawurlencode($USER->email)
                 . '&name=' . rawurlencode(fullname($USER));
