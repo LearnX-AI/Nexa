@@ -66,7 +66,7 @@ log "== 3. model version change and rollback"
 G=$(token service:offline-check service service)
 models_now() { curl -s -m 30 -H "Authorization: Bearer $G" http://127.0.0.1:8100/v1/models | $PY -c 'import sys,json; print(", ".join(m["id"]+"="+m["version"] for m in json.load(sys.stdin)["data"] if m["capability"]=="chat"))'; }
 log "before: $(models_now)"
-if ollama list | grep -q "llama3.1:8b-instruct-q4_K_M"; then
+if ollama list 2>/dev/null | grep "llama3.1:8b-instruct-q4_K_M" >/dev/null; then
   cat > /etc/nexa-edge/models-m5-002.json <<'JSON'
 {"models": [
  {"logical": "nexa-chat-precise", "runtime": "ollama", "backend_model": "llama3.1:8b-instruct-q4_K_M", "version": "llama3.1-8b-instruct-q4_K_M", "capability": "chat", "default_temperature": 0.1},
