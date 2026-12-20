@@ -251,6 +251,18 @@
       "note": "Detects requests for live web information, so an offline server says it cannot search (NEXA-M5-002).",
       "milestone": "M5"
     },
+    "synthesize_web_answer": {
+      "decision": "replace",
+      "v1": "v1/knowledge/general.py",
+      "note": "Searches the web (news search for news questions) and writes an answer with its sources and today's date; called by the chat when a web question is asked online. Flow X2 in NEXA-M5-006.",
+      "milestone": "M5"
+    },
+    "is_news_query": {
+      "decision": "replace",
+      "v1": "v1/knowledge/general.py",
+      "note": "Detects news and 'latest' questions, so they search dated news rather than Wikipedia.",
+      "milestone": "M5"
+    },
     "internet_available": {
       "decision": "replace",
       "v1": "v1/edge/web.py",
