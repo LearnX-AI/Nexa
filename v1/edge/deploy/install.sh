@@ -19,15 +19,17 @@ echo "== network (NEXA-M5-001 section 7)"
 # A school node needs a fixed address and a gateway. Sogeri (14 Dec 2026): a DHCP-only connection with no
 # DHCP server restarted itself over 100 times and dropped the node off the network; with no gateway the node
 # could not answer anyone outside its own subnet.
-if ! ip route | grep -q '^default '; then
+ROUTES=$(ip route 2>/dev/null || true)
+if ! printf '%s\n' "$ROUTES" | grep '^default ' >/dev/null; then
   echo "This node has no default route (gateway). Set a static address, gateway and DNS first, for example:"
   echo "  sudo nmcli con mod \"<connection>\" ipv4.method manual ipv4.addresses <ip>/24 ipv4.gateway <gateway> ipv4.dns <dns>"
   if [ "${NEXA_EDGE_ALLOW_NO_GATEWAY:-0}" != 1 ]; then echo "Stopping (NEXA_EDGE_ALLOW_NO_GATEWAY=1 to install anyway)."; exit 2; fi
 fi
 if command -v nmcli >/dev/null; then
-  DEV=$(ip route | awk '/^default /{print $5; exit}')
-  CON=$(nmcli -t -f NAME,DEVICE con show --active | awk -F: -v d="$DEV" '$2==d{print $1; exit}')
-  if [ -n "$CON" ] && [ "$(nmcli -g ipv4.method con show "$CON")" != manual ]; then
+  # No early 'exit' in awk: under pipefail the writer's SIGPIPE would end the installer silently.
+  DEV=$(printf '%s\n' "$ROUTES" | awk '/^default / && !f {print $5; f=1}')
+  CON=$(nmcli -t -f NAME,DEVICE con show --active 2>/dev/null | awk -F: -v d="$DEV" '$2==d && !f {print $1; f=1}' || true)
+  if [ -n "$CON" ] && [ "$(nmcli -g ipv4.method con show "$CON" 2>/dev/null || true)" != manual ]; then
     echo "WARNING: connection '$CON' gets its address by DHCP. School networks often have no DHCP server for the"
     echo "         node: set ipv4.method manual with a fixed address, gateway and DNS (NEXA-M5-001 section 7)."
   fi

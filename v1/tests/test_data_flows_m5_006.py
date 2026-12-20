@@ -221,3 +221,17 @@ def test_doc_matrix_is_generated_from_the_registry():
     assert m.render() in doc, "run: python v1/tools/data_flow_matrix.py --write"
     for f in FLOWS:
         assert f"| {f['id']} |" in doc
+
+
+def test_deploy_scripts_have_no_sigpipe_exits_under_pipefail():
+    """install.sh stopped silently on Hutjena (21 Dec 2026): `ip route | awk '{...; exit}'` under
+    `set -o pipefail` fails with SIGPIPE when awk stops reading early."""
+    for p in (ROOT / "v1/edge/deploy").glob("*.sh"):
+        src = p.read_text()
+        if "pipefail" not in src:
+            continue
+        for n, line in enumerate(src.splitlines(), 1):
+            if line.lstrip().startswith("#"):
+                continue
+            assert not re.search(r"\|\s*awk\b[^|]*\bexit\b", line), f"{p.name}:{n}"
+            assert not re.search(r"\|\s*grep\s+-q\b", line), f"{p.name}:{n}"
