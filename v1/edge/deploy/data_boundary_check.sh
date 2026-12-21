@@ -16,6 +16,9 @@ EDGE_ENV=${EDGE_ENV:-/etc/nexa-edge/edge.env}
 V0_HOME=${V0_HOME:-/opt/nexa-v0}
 APP=${APP:-/opt/nexa-edge/app}
 PY=${PY:-/opt/nexa-edge/venv/bin/python}
+# The retention report reads the chat's MariaDB with the chat's own driver, so it runs with the
+# chat service's Python (read from its unit; nothing is installed into that environment).
+V0_PY=${V0_PY:-$(systemctl show -p ExecStart --value nexa 2>/dev/null | sed -n 's/.*path=\([^ ;]*\).*/\1/p')}
 APPROVED_CORE_FIRST=${APPROVED_CORE_FIRST:-no}   # yes only with the owner's recorded approval
 fail=0
 
@@ -40,8 +43,12 @@ check L1 "signed school identity (NEXA_IDENTITY_MODE=${mode:-unset})" "$([ "$mod
 
 if [ -f "$APP/v1/tools/v0_retention.py" ]; then
   echo "-- retention (counts only)"
-  (set -a; . "$V0_ENV"; set +a; cd "$APP" && PYTHONPATH="$APP" "$PY" v1/tools/v0_retention.py --home "$V0_HOME" report) \
-    || echo "WARN retention report unavailable"
+  RPY=${V0_PY:-$PY}
+  # ExecStart may be the venv's uvicorn or gunicorn: use the python beside it.
+  case "$(basename "$RPY")" in python*) ;; *) [ -x "$(dirname "$RPY")/python" ] && RPY="$(dirname "$RPY")/python" || RPY=$PY ;; esac
+  # v0_retention.py uses only the standard library and mysql.connector: no v1 imports, no PYTHONPATH.
+  (set -a; . "$V0_ENV"; set +a; cd /tmp && "$RPY" -I "$APP/v1/tools/v0_retention.py" --home "$V0_HOME" report) \
+    || echo "WARN retention report unavailable (python: $RPY)"
 fi
 [ "$fail" = 0 ] && echo "RESULT data boundary PASS" || echo "RESULT data boundary FAIL"
 exit "$fail"
