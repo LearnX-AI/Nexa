@@ -21,10 +21,60 @@ def test_links_in_the_message_are_read_or_refused_offline():
 
 
 def test_web_questions_offline_are_told_not_invented():
-    i = SRC.index("looks_like_web_query(request.message) and not internet_available()")
-    assert "OFFLINE_WEB_REPLY" in SRC[i:i + 200]
-    assert SRC.index("looks_like_web_query(request.message) and not internet_available()") < \
-        SRC.index('print("[answer] served from general knowledge with history")')
+    i = SRC.index("if answer is None and looks_like_web_query(request.message):")
+    block = SRC[i:i + 700]
+    assert "if not internet_available():" in block and "OFFLINE_WEB_REPLY" in block
+    assert i < SRC.index('print("[answer] served from general knowledge with history")')
+
+
+def test_web_questions_online_are_searched_before_general_knowledge():
+    """21 Dec 2026: 'What is the latest news in Papua New Guinea?' showed 'Searching...' but no search ran,
+    and the local model answered 'I don't have real-time access ... limited to 2021'."""
+    i = SRC.index("if answer is None and looks_like_web_query(request.message):")
+    block = SRC[i:i + 700]
+    assert "synthesize_web_answer(request.message, access_role)" in block
+    assert i < SRC.index('print("[answer] served from general knowledge with history")')
+
+
+def _exec_web(fake_ddgs):
+    ns = {"re": re, "DDGS": fake_ddgs, "wikipedia": None, "print": lambda *a, **k: None}
+    a, b = SRC.index("NEWS_QUERY_RE = "), SRC.index("def synthesize_web_answer")
+    exec(SRC[a:b], ns)
+    return ns
+
+
+def test_news_questions_search_news_with_dates_and_skip_wikipedia():
+    calls = []
+
+    class FakeDDGS:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def news(self, q, **kw):
+            calls.append(("news", q))
+            return [{"title": "Papua LNG decision", "body": "FID this week", "url": "https://example.pg/a",
+                     "date": "2026-12-20T01:00:00", "source": "Post-Courier"}]
+
+        def text(self, q, **kw):
+            calls.append(("text", q))
+            return []
+
+    ns = _exec_web(FakeDDGS)
+    assert ns["is_news_query"]("What is the latest news in Papua New Guinea?")
+    assert ns["is_news_query"]("today's headlines")
+    assert not ns["is_news_query"]("Who was Michael Somare?")
+    ctx = ns["gather_web_context"]("latest news in Papua New Guinea", news=True)
+    assert calls == [("news", "latest news in Papua New Guinea")]
+    assert "[2026-12-20] Post-Courier: Papua LNG decision" in ctx and "https://example.pg/a" in ctx
+
+
+def test_web_answers_know_today_and_never_claim_no_access():
+    body = SRC[SRC.index("def synthesize_web_answer"):SRC.index('@app.get("/api/chat-history/{session_id}"')]
+    assert "Today is {today}" in body and "Never say you lack real-time access" in body
+    assert "news=news" in body and "llm_general or llm" in body
 
 
 def test_a_stopped_model_is_named():

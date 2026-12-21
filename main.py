@@ -5260,14 +5260,41 @@ def solve_with_sympy(message: str):
         print(f"[info] SymPy could not parse (falling back to LLM): {e}")
     return None
 
-def gather_web_context(query: str, limit: int = 5) -> str:
+NEWS_QUERY_RE = re.compile(r"\b(news|latest|today|this week|headlines?|current events?)\b", re.IGNORECASE)
+
+
+def is_news_query(message: str) -> bool:
+    return bool(NEWS_QUERY_RE.search(message or ""))
+
+
+def gather_web_context(query: str, limit: int = 5, news: bool = False) -> str:
     """Collect plain-text context from Wikipedia + DuckDuckGo for LLM synthesis.
     Wikipedia is prioritized because it is most reliable for 'who is / what is'
-    factual questions like 'Who is Michael Somare'."""
+    factual questions like 'Who is Michael Somare'. A news question searches
+    news instead (dated articles), and skips Wikipedia."""
     parts = []
     primary_source = ""
 
-    if wikipedia is not None:
+    if news and DDGS is not None:
+        try:
+            with DDGS() as ddgs:
+                results = list(ddgs.news(query, max_results=limit + 3, safesearch="moderate"))
+            for item in results:
+                title = (item.get("title") or "").strip()
+                body = (item.get("body") or "").strip()
+                url = (item.get("url") or item.get("href") or "").strip()
+                when = (item.get("date") or "")[:10]
+                source = (item.get("source") or "").strip()
+                if body or title:
+                    parts.append(f"[{when}] {source}: {title}. {body} ({url})")
+                    if not primary_source and url:
+                        primary_source = url
+        except Exception as exc:
+            print(f"[web] news search failed: {exc}")
+        if parts:
+            return "\n\n".join(parts) + (f"\n\nMost relevant source URL: {primary_source}" if primary_source else "")
+
+    if wikipedia is not None and not news:
         try:
             wikipedia.set_lang("en")
             hits = wikipedia.search(query, results=3)
@@ -5307,17 +5334,24 @@ def synthesize_web_answer(message: str, access_role: str) -> str:
     """Fetch web context and have the LLM write a direct, student-friendly answer.
     Returns '' if nothing usable was found or the context is off-topic."""
     query = build_web_results_query(message)
-    context = gather_web_context(query)
+    news = is_news_query(message)
+    context = gather_web_context(query, news=news)
     if not context:
         return ""
+    model = llm_general or llm
     # No LLM available - degrade gracefully to the cleaned link list.
-    if not (LANGCHAIN_AVAILABLE and llm is not None):
+    if not (LANGCHAIN_AVAILABLE and model is not None):
         return fetch_web_results(query)
+    today = datetime.datetime.now().strftime("%A %d %B %Y")
     synth_prompt = ChatPromptTemplate.from_messages([
         (
             "system",
             "You are Nexa, an educational assistant for Papua New Guinea. "
-            "Answer the user's question using the web context below. "
+            f"Today is {today}. You HAVE just searched the web: the results are below. "
+            "Never say you lack real-time access, internet access or a knowledge cutoff. "
+            + ("For news, list the most recent stories first as short bullet points, each with "
+               "its date and source, and leave out anything clearly old. " if news else "")
+            + "Answer the user's question using the web context below. "
             "If the context is about a different subject that merely shares a "
             "name with something in the question, IGNORE it and reply with "
             "exactly: UNKNOWN. Never describe unrelated companies, products, "
@@ -5329,7 +5363,7 @@ def synthesize_web_answer(message: str, access_role: str) -> str:
         ("human", "Question: {question}\n\nWeb context:\n{context}"),
     ])
     try:
-        result = (synth_prompt | llm | StrOutputParser()).invoke({
+        result = (synth_prompt | model | StrOutputParser()).invoke({
             "question": message,
             "context": context,
             "audience": build_role_instruction(access_role),
@@ -5831,9 +5865,17 @@ async def chat_endpoint(request: ChatRequest):
                           f"{(drafted or '')[:240]!r}")
             else:
                 print("[answer] curriculum miss -> general knowledge")
-        if answer is None and looks_like_web_query(request.message) and not internet_available():
-            answer = OFFLINE_WEB_REPLY
-            print("[answer] web request while offline -> told the user")
+        if answer is None and looks_like_web_query(request.message):
+            if not internet_available():
+                answer = OFFLINE_WEB_REPLY
+                print("[answer] web request while offline -> told the user")
+            else:
+                web_answer = synthesize_web_answer(request.message, access_role)
+                if web_answer:
+                    answer = web_answer
+                    print(f"[answer] web search ({'news' if is_news_query(request.message) else 'web'})")
+                else:
+                    print("[answer] web search found nothing usable -> general knowledge")
         if answer is None:
             general_system = (
                 "You are Nexa, a knowledgeable educational assistant for PNG students. "
