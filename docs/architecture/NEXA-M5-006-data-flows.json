@@ -223,7 +223,7 @@
       "retention_central": "14 days in Dropbox (KEEP_DROPBOX_DAYS), then deleted by the script",
       "basis": "Disaster recovery of the school LMS, run by EduNeX operations. Sends the school's complete learner records to a commercial cloud provider outside PNG; needs the owner's approval like K4, and encryption whatever the decision",
       "owner": "EduNeX operations (not NEXA)",
-      "sync_behaviour": "Nightly at 18:00 by /usr/local/sbin/pomnsoe-backup.sh (Sogeri: sogeri-backup.sh), streamed by rclone to Dropbox remote 'edunexdropbox', folder PowerX-Group/05-Backup/<School>. Required before approval: client-side encryption (rclone crypt) so Dropbox holds only ciphertext; access to the Dropbox folder limited to named EduNeX operators; restore tested",
+      "sync_behaviour": "Nightly at 18:00 by /usr/local/sbin/pomnsoe-backup.sh (Sogeri: sogeri-backup.sh), streamed by rclone to Dropbox remote 'edunexdropbox', folder PowerX-Group/05-Backup/<School>. Checked 21 Dec 2026 at Pomnsoe: the remote is type 'dropbox', NOT encrypted (no rclone crypt). Required before approval: client-side encryption (rclone crypt) so Dropbox holds only ciphertext; access to the Dropbox folder limited to named EduNeX operators; restore tested",
       "enforced_by": [],
       "status": "needs-decision"
     },
