@@ -2600,23 +2600,13 @@ OFFLINE_LINK_REPLY = ("I can't open web links right now: this server has no inte
 _URL_IN_TEXT = re.compile(r"https?://[^\s<>\"')]+", re.IGNORECASE)
 
 
+_WEB_QUERY_RE = re.compile(r"\b(search|google|wikipedia|wiki|latest|news|look ?up)\b", re.IGNORECASE)
+
+
 def looks_like_web_query(message: str) -> bool:
-    lowered = (message or "").strip().lower()
-    if not lowered:
-        return False
-
-    web_keywords = (
-        "search",
-        "google",
-        "wikipedia",
-        "wiki",
-        "latest",
-        "news",
-        "lookup",
-        "look up",
-    )
-
-    return any(keyword in lowered for keyword in web_keywords)
+    """Whole words only: 'research', 'newspaper' or 'renewable' are not web requests, so a
+    curriculum miss on them is answered from knowledge, and offline it is not refused."""
+    return bool(_WEB_QUERY_RE.search(message or ""))
 
 
 def build_web_results_query(message: str) -> str:
