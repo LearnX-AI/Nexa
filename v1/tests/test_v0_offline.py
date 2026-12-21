@@ -89,3 +89,17 @@ def test_what_did_i_just_ask_quotes_the_previous_question():
     assert not r.search("What did Darwin say about finches?")
     body = SRC[SRC.index("def answer_about_conversation"):SRC.index("def answer_from_curriculum")]
     assert "_LAST_QUESTION_RE.search" in body and "You asked:" in body
+
+
+def test_web_requests_are_whole_words_only():
+    ns = {"re": re}
+    exec(SRC[SRC.index("_WEB_QUERY_RE = "):SRC.index("def build_web_results_query")], ns)
+    web = ns["looks_like_web_query"]
+    for q in ("What is the latest news in Papua New Guinea?", "search for Kokoda Track", "Google Mount Wilhelm",
+              "look up the population of Lae", "wiki Michael Somare", "Any news today?"):
+        assert web(q), q
+    # Curriculum and general questions that only contain the letters must not search (or be refused offline).
+    for q in ("Explain the steps of scientific research", "How are newspapers produced?",
+              "What is renewable energy?", "Describe a research method in Grade 11 Science",
+              "Write a lesson plan on renewable resources", ""):
+        assert not web(q), q
