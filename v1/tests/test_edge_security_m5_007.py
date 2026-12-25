@@ -1,0 +1,85 @@
+"""NEXA-M5-007: the edge security audit is read-only and never prints a secret."""
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+AUDIT = ROOT / "v1/edge/deploy/security_audit.sh"
+SENTINEL = "SENTINEL-" + "f3a9c1d2e4b5a6978877665544332211"
+
+
+def test_audit_script_is_valid_bash_and_read_only():
+    subprocess.run(["bash", "-n", str(AUDIT)], check=True)
+    src = AUDIT.read_text()
+    # No command that changes the system.
+    for bad in (r"\brm\s", r"\bchmod\s", r"\bchown\s", r"\bsystemctl\s+(start|stop|restart|enable|disable)",
+                r"\bufw\s+(allow|deny|enable|--force)", r"\bapt(-get)?\s+(install|remove|upgrade)", r"\bsed\s+-i",
+                r"\bmv\s", r"\btee\s", r">\s*/etc/"):
+        assert not re.search(bad, src), bad
+    # Never reads a secret file's contents.
+    assert not re.search(r'\b(cat|source|\.)\s+"?\$(EDGE_ENV|V0_ENV)', src)
+
+
+def test_every_check_id_is_in_the_checklist():
+    ids = set(re.findall(r"\b(H\d+\.\d+)\b", AUDIT.read_text()))
+    doc = (ROOT / "docs/architecture/NEXA-M5-007-edge-security.md").read_text()
+    missing = sorted(i for i in ids if i not in doc and not i.endswith(".0"))
+    assert not missing, f"audit checks not in the checklist: {missing}"
+
+
+@pytest.mark.skipif(os.geteuid() != 0 or not shutil.which("ss"), reason="needs root, as on a node")
+def test_audit_never_prints_secret_values(tmp_path):
+    edge, v0 = tmp_path / "edge.env", tmp_path / "v0.env"
+    for f in (edge, v0):
+        f.write_text(f"NEXA_IDENTITY_SECRET={SENTINEL}\nNEXA_DB_PASSWORD={SENTINEL}\nOPENAI_API_KEY=sk-{SENTINEL}\n")
+        f.chmod(0o644)  # world-readable on purpose: must be reported, by name only
+    env = {**os.environ, "EDGE_ENV": str(edge), "V0_ENV": str(v0), "EDGE_HOME": str(tmp_path / "home"),
+           "V0_HOME": str(tmp_path / "v0")}
+    out = subprocess.run(["bash", str(AUDIT)], capture_output=True, text=True, env=env, timeout=240).stdout
+    assert SENTINEL not in out
+    assert f"FAIL H5.1   {edge} is world-accessible" in out
+    assert re.search(r"^RESULT \d+ FAIL, \d+ WARN$", out, re.M)
+
+
+CREDENTIAL_PATTERNS = {
+    "OpenAI key": r"sk-(?:proj-)?[A-Za-z0-9_-]{32,}",
+    "AWS access key": r"AKIA[0-9A-Z]{16}",
+    "private key": r"-----BEGIN (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----",
+    "GitHub token": r"gh[pousr]_[A-Za-z0-9]{36,}",
+    "Tailscale key": r"tskey-[A-Za-z0-9-]{20,}",
+    "Slack token": r"xox[baprs]-[A-Za-z0-9-]{20,}",
+    "Google API key": r"AIza[0-9A-Za-z_-]{35}",
+    "Cloudflare tunnel token": r"eyJhIjoi[A-Za-z0-9_-]{40,}",
+}
+SECRET_ASSIGN = re.compile(
+    r"\b(OPENAI_API_KEY|AWS_SECRET_ACCESS_KEY|NEXA_[A-Z_]*(?:KEY|TOKEN|SECRET|PASSWORD))\s*[=:]\s*[\"']?"
+    r"([A-Za-z0-9/+_.-]{20,})")
+PLACEHOLDER = re.compile(r"^(some|your|change|example|dummy|test|fake|placeholder|xxx|ci-only|not-a-secret|<)", re.I)
+
+
+def test_no_credentials_in_repo():
+    """M1-006 / M5-007: no active credential in any tracked file (source, docs, evidence, scripts)."""
+    files = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True).stdout.split(b"\0")
+    hits = []
+    for name in filter(None, files):
+        p = ROOT / name.decode()
+        if not p.is_file() or p.suffix in {".png", ".jpg", ".jpeg", ".pdf", ".mbz", ".gz", ".zip", ".sqlite"}:
+            continue
+        if p.name == "global-bundle.pem":  # AWS RDS public CA certificates
+            continue
+        try:
+            text = p.read_text(errors="ignore")
+        except OSError:
+            continue
+        for kind, pat in CREDENTIAL_PATTERNS.items():
+            if re.search(pat, text):
+                hits.append(f"{name.decode()}: {kind}")
+        for m in SECRET_ASSIGN.finditer(text):
+            val = m.group(2)
+            if not PLACEHOLDER.search(val) and "$" not in val and not p.name.startswith("test_"):
+                hits.append(f"{name.decode()}: {m.group(1)} has a literal value")
+    assert not hits, "credentials in the repository (rotate them, then remove): " + "; ".join(hits)
