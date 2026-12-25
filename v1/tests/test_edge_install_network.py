@@ -12,7 +12,8 @@ SRC = open(os.path.join(os.path.dirname(__file__), "..", "edge", "deploy", "inst
 
 
 def _network_step(tmp_path, routes: str, method: str = "manual", env_extra=None):
-    net, code = SRC.index('echo "== network'), SRC.index('echo "== code ->')
+    net = SRC.index('echo "== network')
+    code = SRC.index('echo "== service account') if 'echo "== service account' in SRC else SRC.index('echo "== code ->')
     script = "set -euo pipefail\n" + SRC[net:code] + 'echo "REACHED CODE STEP"\n'
     bindir = tmp_path / "bin"
     bindir.mkdir(exist_ok=True)

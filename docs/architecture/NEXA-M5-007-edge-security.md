@@ -62,6 +62,8 @@ at handover.
 | H2.2 | No `NOPASSWD` sudo rules, except a documented, narrow one | Medium |
 | H2.3 | Root password locked | Medium |
 | H2.4 | Each NEXA service runs as its own account, with no login shell and not in `sudo` | High |
+| H2.5 | System folders (`/etc`, `/usr`, `/usr/sbin`, `/usr/lib`, `/boot`, `/opt`…) and kernel modules belong to root and are not writable by a group or others | Critical |
+| H2.6 | Services that start as root run only files, in folders, that root alone can change | Critical |
 | H3.1 | SSH: no root login | High |
 | H3.2 | SSH: keys only, no passwords | High |
 | H3.3 | SSH: no keyboard-interactive login | Medium |

@@ -52,6 +52,34 @@ for u in $UNITS; do
   r "$lvl" H2.4 "service $u runs as $usr (shell ${shell:-?}$(id -nG "$usr" 2>/dev/null | grep -qw sudo && echo ', in sudo group'))"
 done
 
+# H2.5: system folders must belong to root and not be writable by a group or others; otherwise an
+# ordinary account can replace system programs (Hutjena, 26 Dec 2026: /etc, /usr, /usr/sbin, /usr/lib and the
+# kernel modules belonged to the 'nvidia' account).
+bad=""
+for d in /etc /etc/init.d /etc/systemd/system /usr /usr/bin /usr/sbin /usr/lib /usr/local /usr/local/bin /boot /opt; do
+  [ -e "$d" ] || continue
+  o=$(stat -c '%U' "$d"); m=$(stat -c '%a' "$d")
+  if [ -L "$d" ]; then continue; fi
+  if [ "$o" != root ] || [ $((0$m & 022)) -ne 0 ]; then bad="$bad $d($o:$m)"; fi
+done
+km=$(find /usr/lib/modules /lib/modules -xdev ! -user root 2>/dev/null | wc -l)
+[ "$km" -gt 0 ] && bad="$bad kernel-modules($km not root)"
+[ -n "$bad" ] && r FAIL H2.5 "system folders not owned by root or writable by others:$bad" || r PASS H2.5 "system folders and kernel modules belong to root"
+# H2.6: a service that starts as root must not run a file (or a file in a folder) another account can change.
+for u in $(systemctl list-unit-files --type=service --state=enabled --no-legend 2>/dev/null | awk '{print $1}'); do
+  [ -z "$(systemctl show -p User --value "$u" 2>/dev/null)" ] || continue
+  ex=$(systemctl show -p ExecStart --value "$u" 2>/dev/null | sed -n 's/.*path=\([^ ;]*\).*argv\[\]=\([^;]*\);.*/\1 \2/p' | head -1)
+  for f in $ex; do
+    case "$f" in /*) ;; *) continue;; esac
+    [ -e "$f" ] || continue
+    for x in "$f" "$(dirname "$f")"; do
+      o=$(stat -c '%U' "$x"); m=$(stat -c '%a' "$x")
+      if [ "$o" != root ] || [ $((0$m & 022)) -ne 0 ]; then r FAIL H2.6 "$u runs as root from $x, which $o or others can change ($o $m)"; fi
+    done
+  done
+done
+r INFO H2.6 "checked the files root services start from"
+
 section "SSH (H3)"
 if have sshd; then
   T=$(sshd -T 2>/dev/null)

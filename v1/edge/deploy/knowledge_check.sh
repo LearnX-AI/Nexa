@@ -12,7 +12,7 @@
 # the rule removes itself after 30 minutes) and restored at the end.
 set -uo pipefail
 BUNDLE="${1:?usage: knowledge_check.sh <installed full bundle>}"
-RUN_AS="${NEXA_EDGE_USER:-nvidia}"
+RUN_AS="${NEXA_EDGE_USER:-$(systemctl show -p User --value nexa-edge-knowledge 2>/dev/null || true)}"; RUN_AS=${RUN_AS:-nexa-edge}
 APP=/opt/nexa-edge/app
 PY=/opt/nexa-edge/venv/bin/python
 OUT="/home/$RUN_AS/nexa-evidence"; mkdir -p "$OUT"; chown "$RUN_AS": "$OUT"
