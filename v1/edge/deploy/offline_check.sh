@@ -11,7 +11,7 @@
 # minutes even if this script is interrupted. Every change is undone at the end.
 # Students using the node during the run would be affected: run it out of hours.
 set -uo pipefail
-RUN_AS="${NEXA_EDGE_USER:-nvidia}"
+RUN_AS="${NEXA_EDGE_USER:-$(systemctl show -p User --value nexa-edge-knowledge 2>/dev/null || true)}"; RUN_AS=${RUN_AS:-nexa-edge}
 APP=/opt/nexa-edge/app
 PY=/opt/nexa-edge/venv/bin/python
 OUT="/home/$RUN_AS/nexa-evidence"

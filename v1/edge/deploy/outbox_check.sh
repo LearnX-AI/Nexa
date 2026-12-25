@@ -14,7 +14,7 @@
 # exactly the records this node created, each once, in order.
 set -uo pipefail
 CYCLES="${1:-5}"; PER="${2:-20}"
-RUN_AS="${NEXA_EDGE_USER:-nvidia}"
+RUN_AS="${NEXA_EDGE_USER:-$(systemctl show -p User --value nexa-edge-knowledge 2>/dev/null || true)}"; RUN_AS=${RUN_AS:-nexa-edge}
 APP=/opt/nexa-edge/app
 PY=/opt/nexa-edge/venv/bin/python
 OUT="/home/$RUN_AS/nexa-evidence"

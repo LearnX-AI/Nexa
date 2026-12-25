@@ -121,3 +121,18 @@ def test_harden_script_plans_unless_applied():
 def test_identity_folder_is_traverse_only():
     src = (ROOT / "v1/edge/identity.py").read_text()
     assert "os.chmod(self.dir, 0o711)" in src and "0o755" not in src
+
+
+def test_installer_runs_services_as_own_account_sandboxed_with_fallback():
+    src = (ROOT / "v1/edge/deploy/install.sh").read_text()
+    assert 'RUN_AS="${NEXA_EDGE_USER:-nexa-edge}"' in src
+    assert "useradd --system" in src and "--shell /usr/sbin/nologin" in src
+    # The service cannot change its own code or Python environment.
+    assert "chown -R root:root /opt/nexa-edge && chmod -R go-w /opt/nexa-edge" in src
+    assert 'sudo -u "$RUN_AS" "$VENV/bin/pip"' not in src
+    # Sandbox installed as a drop-in, and removed again if the services do not come back healthy.
+    assert "60-hardening.conf" in src and "rm -f /etc/systemd/system/nexa-edge-*.service.d/60-hardening.conf" in src
+    conf = (ROOT / "v1/edge/deploy/nexa-edge-hardening.conf").read_text()
+    for d in ("NoNewPrivileges=yes", "ProtectSystem=strict", "ReadWritePaths=/var/lib/nexa-edge", "PrivateTmp=yes",
+              "CapabilityBoundingSet=", "ProtectHome=yes"):
+        assert d in conf, d

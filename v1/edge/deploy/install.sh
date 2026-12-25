@@ -13,7 +13,9 @@ APP=/opt/nexa-edge/app
 VENV=/opt/nexa-edge/venv
 ENVF=/etc/nexa-edge/edge.env
 HOME_DIR=/var/lib/nexa-edge
-RUN_AS="${NEXA_EDGE_USER:-nvidia}"
+# The services run as their own system account: no login, no sudo, and no write access to their own code
+# (NEXA-M5-007 F-01). NEXA_EDGE_USER=nvidia keeps the old behaviour.
+RUN_AS="${NEXA_EDGE_USER:-nexa-edge}"
 
 echo "== network (NEXA-M5-001 section 7)"
 # A school node needs a fixed address and a gateway. Sogeri (14 Dec 2026): a DHCP-only connection with no
@@ -35,15 +37,24 @@ if command -v nmcli >/dev/null; then
   fi
 fi
 
+echo "== service account $RUN_AS"
+if ! id "$RUN_AS" >/dev/null 2>&1; then
+  useradd --system --home-dir "$HOME_DIR" --no-create-home --shell /usr/sbin/nologin "$RUN_AS"
+  echo "created system account $RUN_AS (no login, no sudo)"
+fi
+
 echo "== code -> $APP"
 mkdir -p "$APP" "$HOME_DIR" /etc/nexa-edge
 rm -rf "$APP/v1.new" && cp -a "$SRC/v1" "$APP/v1.new" && rm -rf "$APP/v1" && mv "$APP/v1.new" "$APP/v1"
-chown -R "$RUN_AS": "$HOME_DIR" /opt/nexa-edge
+# Code and Python environment belong to root, so a compromised service cannot change what it runs.
+chown -R root:root /opt/nexa-edge && chmod -R go-w /opt/nexa-edge
+# Data belongs to the service. Others may traverse (the school chat opens identity/revocations.json by path).
+chown -R "$RUN_AS": "$HOME_DIR" && chmod 711 "$HOME_DIR"
 
 echo "== python environment"
-if [ ! -x "$VENV/bin/python" ]; then sudo -u "$RUN_AS" python3 -m venv "$VENV"; fi
-sudo -u "$RUN_AS" "$VENV/bin/pip" install -q --upgrade pip
-sudo -u "$RUN_AS" "$VENV/bin/pip" install -q -r "$APP/v1/knowledge/requirements.txt" -r "$APP/v1/edge/requirements.txt" \
+if [ ! -x "$VENV/bin/python" ]; then python3 -m venv "$VENV"; fi
+"$VENV/bin/pip" install -q --upgrade pip
+"$VENV/bin/pip" install -q -r "$APP/v1/knowledge/requirements.txt" -r "$APP/v1/edge/requirements.txt" \
   -r "$APP/v1/model_gateway/requirements.txt" -r "$APP/v1/identity/requirements.txt"
 
 if [ ! -f "$ENVF" ]; then
@@ -78,17 +89,37 @@ CONF
   TOKEN=$(cd "$APP" && NEXA_IDENTITY_SECRET=$SECRET "$VENV/bin/python" -m v1.identity.cli \
           --subject "service:edge-knowledge-$SCHOOL" --roles service --ttl 315360000)
   echo "NEXA_KNOWLEDGE_GATEWAY_TOKEN=$TOKEN" >> "$ENVF"
-  chown root:"$RUN_AS" "$ENVF"; chmod 640 "$ENVF"
 fi
+# Every run: settings readable by root and the service account only (also when the account changes).
+chown root:"$RUN_AS" "$ENVF"; chmod 640 "$ENVF"
 
 echo "== services"
 install -m 644 "$APP/v1/edge/deploy/nexa-edge-gateway.service" /etc/systemd/system/
 install -m 644 "$APP/v1/edge/deploy/nexa-edge-knowledge.service" /etc/systemd/system/
 sed -i "s/^User=.*/User=$RUN_AS/" /etc/systemd/system/nexa-edge-*.service
+for u in nexa-edge-gateway nexa-edge-knowledge; do
+  mkdir -p "/etc/systemd/system/$u.service.d"
+  install -m 644 "$APP/v1/edge/deploy/nexa-edge-hardening.conf" "/etc/systemd/system/$u.service.d/60-hardening.conf"
+done
 systemctl daemon-reload
 systemctl enable --now nexa-edge-gateway nexa-edge-knowledge
 systemctl restart nexa-edge-gateway nexa-edge-knowledge
-sleep 4
+
+healthy() {
+  for _ in $(seq 1 20); do
+    if curl -s -m 5 http://127.0.0.1:8103/health >/dev/null && curl -s -m 5 http://127.0.0.1:8100/health >/dev/null; then return 0; fi
+    sleep 3
+  done
+  return 1
+}
+if healthy; then
+  echo "services healthy as $RUN_AS, sandboxed (NEXA-M5-007)"
+else
+  echo "WARNING: services not healthy with the sandbox; removing it and restarting (check: journalctl -u nexa-edge-knowledge)"
+  rm -f /etc/systemd/system/nexa-edge-*.service.d/60-hardening.conf
+  systemctl daemon-reload && systemctl restart nexa-edge-gateway nexa-edge-knowledge
+  healthy || echo "ERROR: services still not healthy: journalctl -u nexa-edge-gateway -u nexa-edge-knowledge"
+fi
 curl -s -m 5 http://127.0.0.1:8103/health && echo
 echo "done. Next: set NEXA_EDGE_SYNC_KEY in $ENVF, then install a package:"
 echo "  sudo -u $RUN_AS bash -c 'set -a; . $ENVF; set +a; cd $APP && $VENV/bin/python -m v1.edge.cli install <bundle.tar>'"

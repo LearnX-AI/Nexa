@@ -12,7 +12,7 @@
 # Reports go to /home/<user>/nexa-evidence. Settings are restored at the end.
 # Restarting Ollama briefly interrupts anything else using it (e.g. v0).
 set -uo pipefail
-RUN_AS="${NEXA_EDGE_USER:-nvidia}"
+RUN_AS="${NEXA_EDGE_USER:-$(systemctl show -p User --value nexa-edge-knowledge 2>/dev/null || true)}"; RUN_AS=${RUN_AS:-nexa-edge}
 PARALLEL="${PARALLEL:-2}"
 SIZES_BEFORE="${SIZES_BEFORE:-10 30 100}"
 SIZES_AFTER="${SIZES_AFTER:-10 30 100}"
