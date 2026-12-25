@@ -95,7 +95,8 @@ chk() {  # chk FILE MAXMODE: must exist, not world-readable, owned by root
 chk "$EDGE_ENV"; chk "$V0_ENV"
 for f in /etc/nexa/*.env /etc/nexa-edge/*.env /etc/nexa-v0/*.env; do [ -e "$f" ] && [ "$f" != "$EDGE_ENV" ] && [ "$f" != "$V0_ENV" ] && chk "$f"; done
 for d in "$EDGE_HOME/identity" "$EDGE_HOME" "$V0_HOME/uploads"; do
-  [ -d "$d" ] && { m=$(stat -c '%a' "$d"); [ $((0$m & 07)) -ne 0 ] && r WARN H5.2 "$d is world-accessible ($(stat -c '%U:%G %a' "$d"))" || r PASS H5.2 "$d $(stat -c '%U:%G %a' "$d")"; }
+  # Others may traverse (x: the chat opens revocations.json by path) but not list or read (r) or write (w).
+  [ -d "$d" ] && { m=$(stat -c '%a' "$d"); [ $((0$m & 06)) -ne 0 ] && r WARN H5.2 "$d is world-readable ($(stat -c '%U:%G %a' "$d"))" || r PASS H5.2 "$d $(stat -c '%U:%G %a' "$d")"; }
 done
 for h in $(awk -F: '$3>=1000 && $3<60000 {print $6}' /etc/passwd) /root; do
   for k in "$h"/.ssh/id_* "$h"/.ssh/nexa_*; do
@@ -113,6 +114,8 @@ done
 [ "$hist" -gt 0 ] && r WARN H5.4 "$hist shell-history lines look like a secret typed on the command line (values not shown)" || r PASS H5.4 "no secrets found in shell history"
 left=$(find /tmp /var/tmp -maxdepth 2 \( -name 'nexa-rel*' -o -name 'nexa-transfer*' -o -name '*.env' -o -name '*bundle*.tar' \) 2>/dev/null | wc -l)
 [ "$left" -gt 0 ] && r WARN H5.5 "$left NEXA release/transfer leftovers in /tmp or /var/tmp" || r PASS H5.5 "no release or transfer leftovers in /tmp"
+wr=$(find "$EDGE_HOME" "$V0_HOME/uploads" -xdev -type f -perm -o+r ! -name revocations.json ! -path '*/packages/*' 2>/dev/null | wc -l)
+[ "$wr" -gt 0 ] && r WARN H5.7 "$wr data files readable by every account (outbox, inbox, identity, uploads)" || r PASS H5.7 "data files readable only by their service"
 ww=$(find /etc/nexa* /opt/nexa* "$EDGE_HOME" -xdev -perm -o+w ! -type l 2>/dev/null | wc -l)
 [ "$ww" -gt 0 ] && r FAIL H5.6 "$ww world-writable files or directories under NEXA paths" || r PASS H5.6 "no world-writable NEXA files"
 

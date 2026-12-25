@@ -75,7 +75,9 @@ class IdentityState:
         self.home, self.clock = home, clock
         self.dir = os.path.join(home, "identity")
         os.makedirs(self.dir, exist_ok=True)
-        os.chmod(self.dir, 0o755)                      # the school chat (another user) reads revocations.json
+        # Traverse only for others: the school chat (another user) opens revocations.json by its path,
+        # but cannot list the folder or read identity.sqlite (NEXA-M5-007 H5.2).
+        os.chmod(self.dir, 0o711)
         self.path = os.path.join(self.dir, "identity.sqlite")
         self.revocations_file = os.path.join(self.dir, "revocations.json")
         self.enqueue = enqueue

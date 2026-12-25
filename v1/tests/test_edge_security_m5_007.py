@@ -83,3 +83,41 @@ def test_no_credentials_in_repo():
             if not PLACEHOLDER.search(val) and "$" not in val and not p.name.startswith("test_"):
                 hits.append(f"{name.decode()}: {m.group(1)} has a literal value")
     assert not hits, "credentials in the repository (rotate them, then remove): " + "; ".join(hits)
+
+
+HARDEN = ROOT / "v1/edge/deploy/harden.sh"
+
+
+def test_harden_script_plans_unless_applied():
+    subprocess.run(["bash", "-n", str(HARDEN)], check=True)
+    src = HARDEN.read_text()
+    basics = src[src.index("basics() {"):src.index("firewall() {")]
+    # In basics, every change goes through do_ (which only runs with --apply).
+    inside = None  # the quote that closes the current do_ "..." bash -c block
+    for line in basics.splitlines():
+        t = line.strip()
+        if inside:
+            if t.endswith(inside):
+                inside = None
+            continue
+        m = re.search(r"\bdo_ .*bash -c (['\"])", t)
+        if m:
+            if not t.endswith(m.group(1)) or t.endswith("-c " + m.group(1)):
+                inside = m.group(1)
+            continue
+        if t.startswith("systemctl list-unit-files"):  # read-only query
+            continue
+        if re.match(r"(chmod|chown|systemctl|ufw|apt-get|mkdir|printf .*>|mv|rm)\b", t):
+            raise AssertionError(f"change outside do_: {t}")
+    fw = src[src.index("firewall() {"):src.index('case "$CMD" in')]
+    assert fw.index('[ "$APPLY" = yes ] || {') < fw.index("ufw --force reset")
+    # The firewall always comes with a self-undo, set before it is switched on.
+    assert fw.index("systemd-run --quiet --on-active") < fw.index("ufw --force enable")
+    # SSH changes are tested before reload, and passwords go off only when every admin has a key.
+    assert "if sshd -t; then systemctl reload ssh" in basics
+    assert "KEYS_ONLY refused" in basics
+
+
+def test_identity_folder_is_traverse_only():
+    src = (ROOT / "v1/edge/identity.py").read_text()
+    assert "os.chmod(self.dir, 0o711)" in src and "0o755" not in src
