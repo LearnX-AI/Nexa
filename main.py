@@ -2119,7 +2119,10 @@ def build_answer_pdf(answer: str, filename_prefix: str = "lesson") -> Optional[s
         body = f"# {doc_title}\n\n{body}"
  
     ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-    filename = f"{filename_prefix}_{ts}.pdf"
+    # /assets is served without sign-in (links in chat history and shared chats), so the name must not be
+    # guessable from the time it was made (NEXA-M5-007 F-05); the random part also stops two PDFs made in
+    # the same second from overwriting each other.
+    filename = f"{filename_prefix}_{ts}_{secrets.token_urlsafe(12)}.pdf"
     path = os.path.join(IMAGE_OUTPUT_DIR, filename)
  
     try:
@@ -5129,7 +5132,8 @@ async def ingest_material(
     grade: str = Form(""),
     token: str = Form(""),
 ):
-    if INGEST_TOKEN and token != INGEST_TOKEN:
+    # Fail closed: with no token configured, ingest is off (NEXA-M5-007 F-06).
+    if not INGEST_TOKEN or not _id_hmac.compare_digest(token.encode(), INGEST_TOKEN.encode()):
         raise HTTPException(status_code=403, detail="Invalid ingest token")
     if not (LANGCHAIN_AVAILABLE and globals().get("vectorstore") is not None):
         raise HTTPException(status_code=503, detail="Vector store unavailable")
