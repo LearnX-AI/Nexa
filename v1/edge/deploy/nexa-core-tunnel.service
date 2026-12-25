@@ -1,0 +1,35 @@
+# NEXA-M5-004/M5-007: SSH tunnel from a school node to the core knowledge service, through the jump host.
+# Installed by 'harden.sh tunnel'. The key and SSH settings live in /etc/nexa-edge/tunnel (root-owned,
+# readable by the service account only); the key may only forward to the core's 127.0.0.1:8103.
+[Unit]
+Description=NEXA: SSH tunnel to core NEXA knowledge service (NEXA-M5-004)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=nexa-edge
+ExecStart=/usr/bin/ssh -F /etc/nexa-edge/tunnel/ssh_config -N -L 127.0.0.1:18103:127.0.0.1:8103 nexa-core
+Restart=always
+RestartSec=10
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

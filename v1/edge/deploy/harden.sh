@@ -6,6 +6,7 @@
 #   sudo bash harden.sh firewall           # show the rules
 #   sudo bash harden.sh firewall --apply   # turn the firewall on; it turns itself OFF after 5 minutes...
 #   sudo bash harden.sh firewall-confirm   # ...unless you confirm here that the chat and SSH still work
+#   sudo bash harden.sh tunnel [--apply]   # move the core tunnel from the admin account to nexa-edge
 #
 # Settings (environment), with the Hutjena defaults:
 #   ADMIN_SOURCES  where SSH may come from            "10.10.50.10"   (space-separated IPs or CIDRs)
@@ -106,11 +107,71 @@ firewall() {
   echo "Then: sudo bash harden.sh firewall-confirm"
 }
 
+tunnel() {
+  # Move nexa-core-tunnel from an admin account (as set up by hand in M5-004) to the service account, with the
+  # key and SSH settings in /etc/nexa-edge/tunnel. Values are read from the old account's ~/.ssh/config.
+  FROM=${TUNNEL_FROM:-$(systemctl show -p User --value nexa-core-tunnel 2>/dev/null)}
+  TO=${NEXA_EDGE_USER:-nexa-edge}
+  D=/etc/nexa-edge/tunnel
+  [ "$FROM" = "$TO" ] && [ -f "$D/ssh_config" ] && { echo "tunnel already runs as $TO from $D"; return 0; }
+  id "$TO" >/dev/null 2>&1 || { echo "account $TO does not exist yet: run install.sh first"; return 1; }
+  H=$(getent passwd "$FROM" | cut -d: -f6); C="$H/.ssh/config"
+  [ -n "$FROM" ] && [ -r "$C" ] || { echo "no tunnel settings found (account '${FROM:-?}', $C)"; return 1; }
+  hv() {  # hv HOST KEY: value from the old ssh config
+    awk -v h="$1" -v k="$2" 'tolower($1)=="host"{inh=($2==h)} inh && tolower($1)==tolower(k){print $2; exit}' "$C"
+  }
+  JH=$(hv nexa-jump HostName); JU=$(hv nexa-jump User); CH=$(hv nexa-core HostName); CU=$(hv nexa-core User)
+  KEY=$(hv nexa-core IdentityFile); KEY=${KEY/#\~/$H}
+  for v in JH JU CH CU KEY; do [ -n "${!v}" ] || { echo "missing $v in $C"; return 1; }; done
+  [ -f "$KEY" ] && [ -f "$H/.ssh/known_hosts" ] || { echo "key or known_hosts missing for $FROM"; return 1; }
+  echo "== tunnel: $FROM -> $TO, settings to $D (jump $JU@$JH, core $CU@$CH)"
+  echo "  - copy the tunnel key and known hosts to $D (root:$TO 640; the service can use, not change them)"
+  echo "  - install the sandboxed unit (User=$TO); restore the old unit if the tunnel is not up within 60 s"
+  [ "$APPLY" = yes ] || { echo "plan only: add --apply"; return 0; }
+  install -d -m 750 -o root -g "$TO" "$D"
+  install -m 640 -o root -g "$TO" "$KEY" "$D/id_tunnel"
+  install -m 640 -o root -g "$TO" "$H/.ssh/known_hosts" "$D/known_hosts"
+  cat > "$D/ssh_config" <<CONF
+# NEXA core tunnel (M5-004), written by harden.sh tunnel. Read-only for the service account.
+Host *
+  IdentitiesOnly yes
+  IdentityFile $D/id_tunnel
+  UserKnownHostsFile $D/known_hosts
+  StrictHostKeyChecking yes
+  UpdateHostKeys no
+  BatchMode yes
+Host nexa-jump
+  HostName $JH
+  User $JU
+Host nexa-core
+  HostName $CH
+  User $CU
+  ProxyCommand /usr/bin/ssh -F $D/ssh_config -W %h:%p nexa-jump
+  ServerAliveInterval 15
+  ServerAliveCountMax 3
+  ExitOnForwardFailure yes
+CONF
+  chown root:"$TO" "$D/ssh_config"; chmod 640 "$D/ssh_config"
+  U=/etc/systemd/system/nexa-core-tunnel.service
+  cp -p "$U" "$U.bak-m5-007"
+  install -m 644 "$(dirname "$0")/nexa-core-tunnel.service" "$U"
+  sed -i "s/^User=.*/User=$TO/" "$U"
+  systemctl daemon-reload && systemctl restart nexa-core-tunnel
+  for _ in $(seq 1 12); do
+    sleep 5
+    if curl -s -m 5 http://127.0.0.1:18103/health >/dev/null; then echo "tunnel up as $TO"; systemctl show -p User,ActiveState nexa-core-tunnel; return 0; fi
+  done
+  echo "tunnel did not come up as $TO: restoring the old unit (journalctl -u nexa-core-tunnel -n 30)"
+  mv "$U.bak-m5-007" "$U"; systemctl daemon-reload && systemctl restart nexa-core-tunnel
+  return 1
+}
+
 case "$CMD" in
   basics) basics ;;
   firewall) firewall ;;
+  tunnel) tunnel ;;
   firewall-confirm)
     systemctl stop nexa-fw-rollback.timer 2>/dev/null && echo "confirmed: the firewall stays on" || echo "no pending undo (already confirmed, or it already switched off)"
     ufw status | head -1 ;;
-  *) sed -n '2,18p' "$0" ;;
+  *) sed -n '2,19p' "$0" ;;
 esac
