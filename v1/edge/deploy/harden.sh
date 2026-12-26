@@ -76,7 +76,10 @@ $pw"
   do_ "install unattended-upgrades if missing, enable daily security updates" bash -c '
     dpkg -s unattended-upgrades >/dev/null 2>&1 || DEBIAN_FRONTEND=noninteractive apt-get install -y -q unattended-upgrades
     printf "APT::Periodic::Update-Package-Lists \"1\";\nAPT::Periodic::Unattended-Upgrade \"1\";\n" > /etc/apt/apt.conf.d/20auto-upgrades
-    systemctl enable --now unattended-upgrades'
+    systemctl enable --now unattended-upgrades
+    # The daily timers trigger the updates; some images (Jetson) ship with them masked or disabled.
+    systemctl unmask apt-daily.timer apt-daily-upgrade.timer apt-daily.service apt-daily-upgrade.service
+    systemctl enable --now apt-daily.timer apt-daily-upgrade.timer'
   [ "$APPLY" = yes ] && echo "done. Re-run security_audit.sh to check." || echo "plan only: add --apply to make these changes"
 }
 
