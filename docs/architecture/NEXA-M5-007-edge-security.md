@@ -57,7 +57,7 @@ at handover.
 |---|---|---|
 | H1.1 | No reboot pending after updates | Medium |
 | H1.2 | No pending security updates | High |
-| H1.3 | Unattended security upgrades on | Medium |
+| H1.3 | Unattended security upgrades on, and the daily `apt-daily-upgrade.timer` running (Jetson images ship it off) | High |
 | H1.4 | Every apt source signature-checked (no `trusted=yes`) | Critical |
 | H2.1 | Only named administrators in `sudo` | High |
 | H2.2 | No `NOPASSWD` sudo rules, except a documented, narrow one | Medium |
@@ -147,6 +147,7 @@ M1-006 is the approved mechanism; this section applies it to the school node.
 | F-16 | `/etc`, `/etc/init.d`, `/usr`, `/usr/sbin`, `/usr/lib`, `/usr/local`, `mount.nfs` and all 1,527 kernel-module files belonged to `nvidia` and were group-writable, from the Jetson image: `nvidia` (and every service running as it) could replace system programs or load kernel code without sudo | Critical | **fixed** at Hutjena (26 Dec): ownership back to root, write removed. New audit checks H2.5 and H2.6 catch it on every node | NEXA operations |
 | F-17 | The supplier's setup kit `/opt/twsetup` (run as root by the one-time `twInit` service, when a factory file is present) was owned by `nvidia` | Medium | **fixed** at Hutjena (26 Dec): root-owned, `twInit` disabled. `twsetup` (USB/OTG switch) kept | NEXA operations |
 | F-18 | DGX: `~/.ssh/authorized_keys` group-writable | Low | open: `chmod 600` | NEXA operations |
+| F-21 | Automatic updates were configured, but the daily apt timers were off in the Jetson image, so they would never run; the audit passed H1.3 on the setting alone | High | **fixed** in code: `harden.sh basics` enables the timers, and H1.3 fails without them. At Hutjena: timers enabled by hand (26 Dec) | NEXA operations |
 | F-19 | `/boot` (kernel, device tree, `extlinux.conf`) belonged to `nvidia`, from the Jetson image: `nvidia` could change what the node boots | Critical | **fixed** at Hutjena (26 Dec): root-owned. H2.5 now checks inside `/boot` | NEXA operations |
 | F-20 | The core rejected the node's identity events (`unknown kind 'identity_event'`): the core's knowledge service was still the M5-004 version | Medium | **fixed** (26 Dec): core at `d8f439f`; 9 events requeued and acknowledged | NEXA operations |
 

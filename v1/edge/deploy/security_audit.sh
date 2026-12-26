@@ -32,8 +32,12 @@ if [ -f /var/run/reboot-required ]; then r WARN H1.1 "reboot required (kernel or
 up=$(apt list --upgradable 2>/dev/null | grep -c upgradable || true)
 sec=$(apt list --upgradable 2>/dev/null | grep -ci -- '-security' || true)
 if [ "${sec:-0}" -gt 0 ]; then r FAIL H1.2 "$sec security updates pending ($up updates in all)"; elif [ "${up:-0}" -gt 0 ]; then r WARN H1.2 "$up updates pending (none marked security)"; else r PASS H1.2 "packages up to date"; fi
-if systemctl is-enabled -q unattended-upgrades 2>/dev/null && grep -qs 'Unattended-Upgrade "1"' /etc/apt/apt.conf.d/20auto-upgrades; then
-  r PASS H1.3 "unattended security upgrades enabled"; else r WARN H1.3 "unattended security upgrades not enabled"; fi
+if ! systemctl is-enabled -q unattended-upgrades 2>/dev/null || ! grep -qs 'Unattended-Upgrade "1"' /etc/apt/apt.conf.d/20auto-upgrades; then
+  r WARN H1.3 "unattended security upgrades not enabled"
+elif ! systemctl is-active -q apt-daily-upgrade.timer 2>/dev/null; then
+  # Hutjena, 26 Dec 2026: enabled in apt, but the daily timer was off, so nothing ever ran.
+  r FAIL H1.3 "unattended upgrades configured, but apt-daily-upgrade.timer is not running: they never trigger"
+else r PASS H1.3 "unattended security upgrades enabled and scheduled"; fi
 if grep -rqs 'trusted=yes' /etc/apt/sources.list /etc/apt/sources.list.d/; then r FAIL H1.4 "an apt source is marked trusted=yes (unsigned packages accepted)"; else r PASS H1.4 "all apt sources are signature-checked"; fi
 
 section "accounts and admin boundary (H2)"
