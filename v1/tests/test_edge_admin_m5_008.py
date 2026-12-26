@@ -247,3 +247,18 @@ def test_node_fetches_commands_and_releases_and_forwards_results(tmp_path, keys,
     assert st["streams"]["admin"]["pending"] == 1
     # Fetched once only.
     assert asyncio.run(web.admin_cycle(get=get)) == {"fetched": 0, "results": 0}
+
+
+def test_approved_operator_list_holds_only_valid_public_keys(tmp_path):
+    from pathlib import Path
+    signers = Path(__file__).resolve().parents[1] / "edge" / "deploy" / "admin_signers"
+    lines = [ln for ln in signers.read_text().splitlines() if ln.strip() and not ln.startswith("#")]
+    assert lines, "at least one approved operator"
+    for ln in lines:
+        principal, opts, ktype, key, *_ = ln.split()
+        assert "@" in principal and opts == 'namespaces="nexa-admin,nexa-release"'
+        assert ktype in ("ssh-ed25519", "ecdsa-sha2-nistp256", "sk-ssh-ed25519@openssh.com")
+        assert "PRIVATE" not in signers.read_text()
+        p = tmp_path / "k.pub"
+        p.write_text(f"{ktype} {key}\n")
+        subprocess.run(["ssh-keygen", "-l", "-f", str(p)], check=True, capture_output=True)
