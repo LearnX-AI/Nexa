@@ -287,8 +287,8 @@ def test_cli_release_accepts_build_as_in_the_runbook(monkeypatch):
 
 def test_results_show_the_telling_line():
     from v1.edge.cli import _headline
-    assert _headline("== network\\n== code\\nservices healthy as nexa-edge, sandboxed\\n{json}") == \
+    assert _headline("== network\n== code\nservices healthy as nexa-edge, sandboxed\n{json}") == \
         "services healthy as nexa-edge, sandboxed"
-    assert _headline("install failed; rolled back: ok\\n== network") == "install failed; rolled back: ok"
+    assert _headline("install failed; rolled back: ok\n== network") == "install failed; rolled back: ok"
     assert _headline("0 FAIL, 5 WARN") == "0 FAIL, 5 WARN"
     assert _headline(None) == ""
