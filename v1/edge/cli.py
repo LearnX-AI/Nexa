@@ -342,6 +342,7 @@ def main() -> int:
     ad.add_argument("--emergency", action="store_true", help="issue: run outside the maintenance window")
     ad.add_argument("--limit", type=int, default=30)
     rl = sub.add_parser("release", help="on core: build and sign a code release (NEXA-M5-008)")
+    rl.add_argument("action", nargs="?", choices=["build"], default="build", help="build (the default)")
     rl.add_argument("--commit", required=True, help="git commit or ref, e.g. origin/main")
     rl.add_argument("--repo", default=".")
     rl.add_argument("--key", required=True, help="the operator's SSH private key")
