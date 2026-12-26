@@ -136,3 +136,20 @@ def test_installer_runs_services_as_own_account_sandboxed_with_fallback():
     for d in ("NoNewPrivileges=yes", "ProtectSystem=strict", "ReadWritePaths=/var/lib/nexa-edge", "PrivateTmp=yes",
               "CapabilityBoundingSet=", "ProtectHome=yes"):
         assert d in conf, d
+
+
+def test_core_tunnel_runs_as_service_account_with_protected_key_and_restore():
+    unit = (ROOT / "v1/edge/deploy/nexa-core-tunnel.service").read_text()
+    assert "User=nexa-edge" in unit and "-F /etc/nexa-edge/tunnel/ssh_config" in unit
+    assert "-L 127.0.0.1:18103:127.0.0.1:8103" in unit  # bound to this node only
+    for d in ("NoNewPrivileges=yes", "ProtectSystem=strict", "CapabilityBoundingSet="):
+        assert d in unit
+    src = HARDEN.read_text()
+    t = src[src.index("tunnel() {"):src.index('case "$CMD" in')]
+    # Key readable by the service, owned by root (ssh accepts a group-readable key it does not own).
+    assert 'install -m 640 -o root -g "$TO" "$KEY" "$D/id_tunnel"' in t
+    assert "StrictHostKeyChecking yes" in t and "UpdateHostKeys no" in t
+    # Plan unless applied; restore the old unit if the tunnel does not come up.
+    assert t.index('[ "$APPLY" = yes ] || {') < t.index("install -d -m 750")
+    assert 'mv "$U.bak-m5-007" "$U"' in t
+    assert "inh=" in t  # 'in' is reserved in awk

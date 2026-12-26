@@ -128,21 +128,24 @@ M1-006 is the approved mechanism; this section applies it to the school node.
 
 | ID | Finding | Severity | State | Owner |
 |---|---|---|---|---|
-| F-01 | `nexa-edge-gateway`, `nexa-edge-knowledge` and `nexa-core-tunnel` run as `nvidia`, the interactive admin account (in `sudo`). The chat runs as `nexa` with no login. | High | open: dedicated `nexa-edge` account (installer change, step 4 below) | NEXA engineering |
-| F-02 | No systemd sandboxing: `systemd-analyze security` rates all three NEXA units UNSAFE | Medium | open: hardening drop-ins (step 4) | NEXA engineering |
-| F-03 | No host firewall. 9 ports open to the network, including printing (631) and rpcbind (111), which the node does not use | High | **fix ready**: `harden.sh firewall` and `harden.sh basics` (steps 1–2) | NEXA operations |
+| F-01 | `nexa-edge-gateway`, `nexa-edge-knowledge` and `nexa-core-tunnel` run as `nvidia`, the interactive admin account (in `sudo`). The chat runs as `nexa` with no login. | High | **fix ready** (part 2): `install.sh` creates `nexa-edge` (no login, no sudo) with code owned by root; `harden.sh tunnel` moves the tunnel and its key to `/etc/nexa-edge/tunnel` | NEXA engineering |
+| F-02 | No systemd sandboxing: `systemd-analyze security` rates all three NEXA units UNSAFE | Medium | **fix ready** (part 2): sandbox drop-in for the edge services, removed automatically if they don't come back healthy; sandboxed tunnel unit. The chat (`nexa.service`, interim v0) is tracked until it is replaced | NEXA engineering |
+| F-03 | No host firewall. 9 ports open to the network, including printing (631) and rpcbind (111), which the node does not use | High | **fixed** at Hutjena (26 Dec): firewall on and confirmed; printing (a snap) disabled; rpcbind masked | NEXA operations |
 | F-04 | Local service token valid for 10 years | Low | open | NEXA engineering |
 | F-05 | `/assets` PDF names guessable from the time they were made, and served without sign-in | Medium | **fixed** in this change | NEXA engineering |
 | F-06 | `/ingest-material` accepted anything when no token was set | Medium | **fixed** in this change | NEXA engineering |
 | F-07 | Node disk not encrypted | High | **tracked**: LUKS for data volumes on the next build; a running Jetson cannot be encrypted in place. Until then: physical security (H11), and revocation and rotation (section 7) | NEXA operations |
 | F-08 | Jetson secure boot (fuse-based, irreversible) not enabled | Medium | **tracked**: decide with the hardware supplier before scaling beyond the pilot | Programme owner |
 | F-09 | School LMS backups to Dropbox unencrypted, including the LMS's copy of the assertion key (M5-006 E8) | High | **tracked**: rclone crypt, owner decision pending | EduNeX operations |
-| F-10 | 521 Ubuntu security updates pending; automatic security updates off | Critical | **fix ready**: automatic security updates (step 1); the backlog in a maintenance window (step 3) | NEXA operations |
-| F-11 | SSH: root login allowed with a key, password login on, X11 on, any account may log in | High | **fix ready**: `harden.sh basics` (step 1). Passwords stay on until each admin has a key (tracked, F-12) | NEXA operations |
+| F-10 | 521 Ubuntu security updates pending; automatic security updates off | Critical | automatic security updates **on** (26 Dec); the backlog is **tracked** for a maintenance window (step 3) | NEXA operations |
+| F-11 | SSH: root login allowed with a key, password login on, X11 on, any account may log in | High | **fixed** at Hutjena (26 Dec): no root login, no X11, 3 tries, `AllowUsers nvidia`. Passwords stay on until each admin has a key (F-12) | NEXA operations |
 | F-12 | No SSH keys on the node: every admin login uses a password | Medium | **tracked**: install the admins' keys, then `KEYS_ONLY=yes harden.sh basics --apply` | NEXA operations |
-| F-13 | Journal in memory only: logs lost on reboot | Medium | **fix ready**: `harden.sh basics` (step 1) | NEXA operations |
-| F-14 | `/var/lib/nexa-edge`, its identity folder and the chat's uploads readable by every account | Medium | **fixed** in code (`identity.py` sets 711) and on the node by `harden.sh basics` | NEXA engineering |
-| F-15 | 2 shell-history lines look like typed secrets | Low | **fix ready**: remove them (step 1b); rotate the matching secret if it was ever shared | NEXA operations |
+| F-13 | Journal in memory only: logs lost on reboot | Medium | **fixed** at Hutjena (26 Dec) | NEXA operations |
+| F-14 | `/var/lib/nexa-edge`, its identity folder and the chat's uploads readable by every account | Medium | **fixed** in code (`identity.py` sets 711) and at Hutjena (26 Dec) | NEXA engineering |
+| F-15 | 2 shell-history lines look like typed secrets | Low | **fixed** at Hutjena (26 Dec): lines removed. They were typed on the node only and never shared | NEXA operations |
+| F-16 | `/etc`, `/etc/init.d`, `/usr`, `/usr/sbin`, `/usr/lib`, `/usr/local`, `mount.nfs` and all 1,527 kernel-module files belonged to `nvidia` and were group-writable, from the Jetson image: `nvidia` (and every service running as it) could replace system programs or load kernel code without sudo | Critical | **fixed** at Hutjena (26 Dec): ownership back to root, write removed. New audit checks H2.5 and H2.6 catch it on every node | NEXA operations |
+| F-17 | The supplier's setup kit `/opt/twsetup` (run as root by the one-time `twInit` service, when a factory file is present) was owned by `nvidia` | Medium | **fixed** at Hutjena (26 Dec): root-owned, `twInit` disabled. `twsetup` (USB/OTG switch) kept | NEXA operations |
+| F-18 | DGX: `~/.ssh/authorized_keys` group-writable | Low | open: `chmod 600` | NEXA operations |
 
 
 
@@ -169,7 +172,9 @@ party, found opened) is treated as compromised: recover it by steps 1–5, don't
 
 ## 8. Audit results: Hutjena, 26 Dec 2026 (before hardening)
 
-Jetson Orin NX, Ubuntu 22.04.5, kernel 5.15.148-tegra. `security_audit.sh`: **6 FAIL, 14 WARN**.
+Jetson Orin NX, Ubuntu 22.04.5, kernel 5.15.148-tegra. `security_audit.sh`: **6 FAIL, 14 WARN**. After steps 1–2
+and the F-16/F-17 fixes the same day: **4 FAIL, 5 WARN**. The remaining FAILs are H1.2 (update backlog) and H2.4 ×3
+(fixed by part 2). The firewall was tested by a new SSH login and a chat answer before it was confirmed.
 
 | Area | Result |
 |---|---|
@@ -198,6 +203,7 @@ Jetson Orin NX, Ubuntu 22.04.5, kernel 5.15.148-tegra. `security_audit.sh`: **6 
    If you don't confirm, the firewall switches itself off after 5 minutes.
 3. In a maintenance window, outside lessons: install the pending security updates with NVIDIA's L4T
    packages held, then reboot, and run `offline_check.sh` and `security_audit.sh`.
-4. Installer change: run the edge services and the tunnel as `nexa-edge`, with systemd sandboxing
-   (F-01, F-02).
+4. Run `install.sh <school>` (from part 2): the edge services move to `nexa-edge`, sandboxed. Then run
+   `harden.sh tunnel --apply`: the core tunnel moves to `nexa-edge`. Both restore the previous setup by
+   themselves if a service does not come back.
 5. Re-run `security_audit.sh`, and record the result here.
