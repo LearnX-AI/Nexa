@@ -15,7 +15,7 @@ BUNDLE="${1:?usage: knowledge_check.sh <installed full bundle>}"
 RUN_AS="${NEXA_EDGE_USER:-$(systemctl show -p User --value nexa-edge-knowledge 2>/dev/null || true)}"; RUN_AS=${RUN_AS:-nexa-edge}
 APP=/opt/nexa-edge/app
 PY=/opt/nexa-edge/venv/bin/python
-OUT="/home/$RUN_AS/nexa-evidence"; mkdir -p "$OUT"; chown "$RUN_AS": "$OUT"
+OUT="$(getent passwd "$RUN_AS" | cut -d: -f6 || echo "/home/$RUN_AS")/nexa-evidence"; mkdir -p "$OUT"; chown "$RUN_AS": "$OUT"
 W=$(mktemp -d /tmp/nexa-kc-XXXX); chown "$RUN_AS": "$W"
 exec 9>/run/nexa-knowledge-check.lock
 flock -n 9 || { echo "a knowledge check is already running"; exit 2; }

@@ -14,7 +14,7 @@ set -uo pipefail
 RUN_AS="${NEXA_EDGE_USER:-$(systemctl show -p User --value nexa-edge-knowledge 2>/dev/null || true)}"; RUN_AS=${RUN_AS:-nexa-edge}
 APP=/opt/nexa-edge/app
 PY=/opt/nexa-edge/venv/bin/python
-OUT="/home/$RUN_AS/nexa-evidence"
+OUT="$(getent passwd "$RUN_AS" | cut -d: -f6 || echo "/home/$RUN_AS")/nexa-evidence"
 GD=/etc/systemd/system/nexa-edge-gateway.service.d
 exec 9>/run/nexa-offline-check.lock
 flock -n 9 || { echo "an offline check is already running"; exit 2; }
