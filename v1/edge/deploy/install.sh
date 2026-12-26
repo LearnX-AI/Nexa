@@ -45,9 +45,19 @@ fi
 
 echo "== code -> $APP"
 mkdir -p "$APP" "$HOME_DIR" /etc/nexa-edge
+tree_of() { (cd "$1" && find v1 -type f ! -name '*.pyc' -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16); }
+TREE=$(tree_of "$SRC")
+case "$(readlink -f "$SRC")" in "$(readlink -f "$APP")"*) echo "refusing to install from inside $APP"; exit 1;; esac
+# Keep the code being replaced, for rollback (NEXA-M5-008); reinstalling the same code keeps the older copy.
+OLD_TREE=$(sed -n 's/.*"tree": "\([0-9a-f]*\)".*/\1/p' "$APP/RELEASE.json" 2>/dev/null || true)
+if [ -d "$APP/v1" ] && [ "$OLD_TREE" != "$TREE" ]; then
+  rm -rf "$APP/prev.new" && mkdir -p "$APP/prev.new" && cp -a "$APP/v1" "$APP/prev.new/v1"
+  [ -f "$APP/RELEASE.json" ] && cp -p "$APP/RELEASE.json" "$APP/prev.new/"
+  rm -rf "$APP/prev" && mv "$APP/prev.new" "$APP/prev"
+  echo "previous code kept in $APP/prev ($(sed -n 's/.*"release": "\([^"]*\)".*/\1/p' "$APP/prev/RELEASE.json" 2>/dev/null || echo unknown))"
+fi
 rm -rf "$APP/v1.new" && cp -a "$SRC/v1" "$APP/v1.new" && rm -rf "$APP/v1" && mv "$APP/v1.new" "$APP/v1"
 # What was installed (NEXA-M5-008): the release named by the operator, and a fingerprint of the code itself.
-TREE=$(cd "$APP" && find v1 -type f ! -name '*.pyc' -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16)
 printf '{"release": "%s", "tree": "%s", "installed_at": "%s"}\n' "${NEXA_RELEASE:-unknown}" "$TREE" \
   "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$APP/RELEASE.json"
 # Code and Python environment belong to root, so a compromised service cannot change what it runs.
@@ -108,6 +118,18 @@ done
 systemctl daemon-reload
 systemctl enable --now nexa-edge-gateway nexa-edge-knowledge
 systemctl restart nexa-edge-gateway nexa-edge-knowledge
+
+# Remote administration (NEXA-M5-008): a root agent runs only commands signed by an approved operator.
+install -m 644 "$APP/v1/edge/deploy/nexa-edge-admin.service" "$APP/v1/edge/deploy/nexa-edge-admin.timer" /etc/systemd/system/
+if [ -f "$APP/v1/edge/deploy/admin_signers" ]; then
+  install -m 644 -o root -g root "$APP/v1/edge/deploy/admin_signers" /etc/nexa-edge/admin_signers
+fi
+[ -f /etc/nexa-edge/admin.json ] || printf '{"signers": "/etc/nexa-edge/admin_signers", "windows": ["Mon-Fri 18:00-06:00", "Sat-Sun 00:00-24:00"], "timezone": "Pacific/Port_Moresby"}\n' > /etc/nexa-edge/admin.json
+chmod 644 /etc/nexa-edge/admin.json
+install -d -m 700 /var/lib/nexa-edge-admin
+install -d -m 750 -o "$RUN_AS" -g "$RUN_AS" "$HOME_DIR/admin" "$HOME_DIR/admin/inbox" "$HOME_DIR/admin/results" "$HOME_DIR/admin/releases"
+systemctl daemon-reload
+systemctl enable --now nexa-edge-admin.timer
 
 healthy() {
   for _ in $(seq 1 20); do

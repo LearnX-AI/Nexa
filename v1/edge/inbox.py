@@ -96,6 +96,13 @@ def validate(kind: str, payload: Any) -> Any:
         if "@" in json.dumps(kept):
             raise Rejected("node_health may not contain an email address")
         return kept
+    if kind == "admin_result":
+        # NEXA-M5-008: what happened to an operator command on a node.
+        keep = {"schema", "id", "action", "school", "node", "signer", "issued_by", "at", "status", "detail",
+                "duration_s", "release", "summary"}
+        if payload.get("status") not in ("ok", "failed", "refused"):
+            raise Rejected("admin_result needs status ok, failed or refused")
+        return {k: v for k, v in payload.items() if k in keep}
     if kind == "probe":
         if set(payload) - {"n", "run", "at"}:
             raise Rejected("probe carries only n, run and at")
@@ -230,6 +237,14 @@ class Inbox:
             row.update({"node_id": node, "school": school or row.get("school"), "received_at": received, "health": h})
             out.append(row)
         return sorted(out, key=lambda r: ({"offline": 0, "stale": 1, "attention": 2, "ok": 3}[r["state"]], r["school"] or ""))
+
+    def admin_results(self, school_id: Optional[str] = None, limit: int = 50) -> list[dict]:
+        """Operator command results reported by nodes (NEXA-M5-008), newest first."""
+        where, args = ("AND school_id=?", [school_id]) if school_id else ("", [])
+        with self._db() as db:
+            return [dict(json.loads(p), node_id=n, received_at=r) for n, p, r in db.execute(
+                f"SELECT node, payload, received_at FROM inbox WHERE kind='admin_result' AND status='committed' {where} "
+                "ORDER BY received_at DESC LIMIT ?", args + [limit])]
 
     def records(self, node: str, epoch: str, stream: str) -> list[dict]:
         with self._db() as db:

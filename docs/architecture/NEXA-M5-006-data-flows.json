@@ -261,6 +261,32 @@
       "status": "enforced"
     },
     {
+      "id": "E10",
+      "name": "Results of operator commands",
+      "direction": "edge→central",
+      "category": "operational",
+      "data": [
+        "command id, action, status (ok/failed/refused) and reason",
+        "signer and issuer",
+        "short output: check names, counts, service states, release ids"
+      ],
+      "purpose": "Every remote administrative action is auditable at core (NEXA-M5-008)",
+      "sensitivity": "internal",
+      "treatment": "sync",
+      "retention_edge": "node log /var/log/nexa-edge-admin.jsonl (root-only), 365 days (proposed); outbox copy 30 days after acknowledgement",
+      "retention_central": "365 days (proposed)",
+      "basis": "Operation and security of the service; no personal data",
+      "owner": "NEXA operations",
+      "sync_behaviour": "Outbox stream 'admin', kind 'admin_result'; the inbox keeps only the listed keys",
+      "outbox_stream": "admin",
+      "inbox_kind": "admin_result",
+      "enforced_by": [
+        "v1/edge/admin.py Agent.process",
+        "v1/edge/inbox.py validate admin_result"
+      ],
+      "status": "enforced"
+    },
+    {
       "id": "L1",
       "name": "Chat transcripts at the school",
       "direction": "local (edge)",
@@ -585,6 +611,54 @@
       "enforced_by": [
         "read-only deploy key",
         "guarded deploy (fingerprints)"
+      ],
+      "status": "enforced"
+    },
+    {
+      "id": "C5",
+      "name": "Signed operator commands",
+      "direction": "central→edge",
+      "category": "operational",
+      "data": [
+        "action from the allowlist, its arguments, school, node, validity time, issuer, operator signature"
+      ],
+      "purpose": "Controlled remote administration of school nodes (NEXA-M5-008)",
+      "sensitivity": "internal",
+      "treatment": "sync",
+      "retention_edge": "deleted once run; id kept in the agent's ledger (last 1000)",
+      "retention_central": "until expiry; results as E10",
+      "basis": "Operation and security of the service; no personal data",
+      "owner": "NEXA operations",
+      "sync_behaviour": "Pulled by the node every 2 minutes; run by the root agent only if the signature verifies against the node's approved operator keys, the command is for this school and node, valid now, not seen before, on the allowlist, and (if disruptive) inside the maintenance window",
+      "endpoints": [
+        "GET /v1/edge/admin/{school}/commands"
+      ],
+      "enforced_by": [
+        "v1/edge/admin.py decide"
+      ],
+      "status": "enforced"
+    },
+    {
+      "id": "C6",
+      "name": "Signed code releases",
+      "direction": "central→edge",
+      "category": "operational",
+      "data": [
+        "the NEXA v1 code at a commit, as a tar, with a signed manifest (commit, sha256, size)"
+      ],
+      "purpose": "Auditable, reversible code updates (NEXA-M5-008)",
+      "sensitivity": "public",
+      "treatment": "sync",
+      "retention_edge": "current and previous code kept; bundles kept until replaced",
+      "retention_central": "while supported",
+      "basis": "Operation of the service",
+      "owner": "NEXA operations",
+      "sync_behaviour": "Downloaded only for a signed update_code command; installed only if the manifest signature and the bundle sha256 verify; rolled back automatically if the install or health check fails",
+      "endpoints": [
+        "GET /v1/edge/releases/{release}/{part}"
+      ],
+      "enforced_by": [
+        "v1/edge/admin.py check_release, Agent.update_code"
       ],
       "status": "enforced"
     },
