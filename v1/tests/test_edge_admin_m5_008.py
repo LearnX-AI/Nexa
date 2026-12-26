@@ -270,3 +270,16 @@ def test_no_rollback_to_code_without_the_agent(tmp_path, keys):
     os.remove(os.path.join(ag.app, "prev", "v1", "edge", "admin.py"))
     ok, why = ag.rollback_code()
     assert not ok and "no admin agent" in why
+
+
+def test_cli_release_accepts_build_as_in_the_runbook(monkeypatch):
+    import sys
+
+    from v1.edge import cli
+    seen = {}
+    monkeypatch.setattr(cli, "_release", lambda a: seen.setdefault("a", a) and 0)
+    for argv in (["release", "build", "--commit", "HEAD", "--key", "k"], ["release", "--commit", "HEAD", "--key", "k"]):
+        seen.clear()
+        monkeypatch.setattr(sys, "argv", ["cli", *argv])
+        cli.main()
+        assert seen["a"].commit == "HEAD" and seen["a"].action == "build"
