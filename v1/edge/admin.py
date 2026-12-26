@@ -388,6 +388,9 @@ class Agent:
         prev = os.path.join(self.app, "prev")
         if not os.path.isdir(os.path.join(prev, "v1")):
             return False, "no previous code kept"
+        if not os.path.exists(os.path.join(prev, "v1", "edge", "admin.py")):
+            # Rolling back to code without this agent would end remote control of the node for good.
+            return False, "previous code has no admin agent (pre-M5-008); not rolled back, roll back on site if needed"
         rel = "unknown"
         try:
             rel = json.load(open(os.path.join(prev, "RELEASE.json"))).get("release", "unknown")

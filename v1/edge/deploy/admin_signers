@@ -1,0 +1,4 @@
+# NEXA-M5-008: operators whose signatures school nodes accept, for admin commands (nexa-admin) and code
+# releases (nexa-release). PUBLIC keys only. Installed by install.sh as /etc/nexa-edge/admin_signers (root).
+# To add or remove an operator: change this file by PR, then reinstall the nodes (or send update_code).
+sehan@nexa namespaces="nexa-admin,nexa-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOckVTquLFsyWnbDxXl6VqMJWSztUJcjQNr/4ngU0D7/ sehan@nexa-ops

@@ -154,6 +154,7 @@ def _agent(tmp_path, keys, run):
     app = tmp_path / "app"
     (app / "prev" / "v1" / "edge" / "deploy").mkdir(parents=True)
     (app / "prev" / "v1" / "edge" / "deploy" / "install.sh").write_text("#!/bin/bash\n")
+    (app / "prev" / "v1" / "edge" / "admin.py").write_text("# agent\n")
     (app / "prev" / "RELEASE.json").write_text(json.dumps({"release": "oldrel"}))
     ag = admin.Agent(str(home), "hutjena", conf=keys.conf, run=run, state_dir=str(tmp_path / "state"),
                      log_path=str(tmp_path / "admin.jsonl"), app=str(app), owner="nobody")
@@ -247,3 +248,25 @@ def test_node_fetches_commands_and_releases_and_forwards_results(tmp_path, keys,
     assert st["streams"]["admin"]["pending"] == 1
     # Fetched once only.
     assert asyncio.run(web.admin_cycle(get=get)) == {"fetched": 0, "results": 0}
+
+
+def test_approved_operator_list_holds_only_valid_public_keys(tmp_path):
+    from pathlib import Path
+    signers = Path(__file__).resolve().parents[1] / "edge" / "deploy" / "admin_signers"
+    lines = [ln for ln in signers.read_text().splitlines() if ln.strip() and not ln.startswith("#")]
+    assert lines, "at least one approved operator"
+    for ln in lines:
+        principal, opts, ktype, key, *_ = ln.split()
+        assert "@" in principal and opts == 'namespaces="nexa-admin,nexa-release"'
+        assert ktype in ("ssh-ed25519", "ecdsa-sha2-nistp256", "sk-ssh-ed25519@openssh.com")
+        assert "PRIVATE" not in signers.read_text()
+        p = tmp_path / "k.pub"
+        p.write_text(f"{ktype} {key}\n")
+        subprocess.run(["ssh-keygen", "-l", "-f", str(p)], check=True, capture_output=True)
+
+
+def test_no_rollback_to_code_without_the_agent(tmp_path, keys):
+    ag = _agent(tmp_path, keys, FakeRun())
+    os.remove(os.path.join(ag.app, "prev", "v1", "edge", "admin.py"))
+    ok, why = ag.rollback_code()
+    assert not ok and "no admin agent" in why
