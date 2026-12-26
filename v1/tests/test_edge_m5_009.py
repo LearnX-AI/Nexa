@@ -143,11 +143,23 @@ def test_profile_keeps_settings_and_drops_secrets(tmp_path):
     (etc / "nexa-edge" / "harden.env").write_text('ADMIN_SOURCES="10.10.50.10"\n')
     (etc / "nexa-edge" / "admin.json").write_text(json.dumps({"windows": ["Sat-Sun 00:00-24:00"]}))
     (etc / "os-release").write_text('PRETTY_NAME="Ubuntu 22.04.5 LTS"\n')
+    # Every source the node reads is present, so no field name or value can trip the secret check by accident
+    # (Hutjena, 26 Dec: a field named host_key_fingerprints did, and no profile was written).
+    (etc / "nexa-edge" / "tunnel").mkdir()
+    (etc / "nexa-edge" / "tunnel" / "ssh_config").write_text(
+        "Host *\n  IdentityFile /etc/nexa-edge/tunnel/id_tunnel\nHost nexa-jump\n  HostName 203.0.113.5\n  User ubuntu\n"
+        "Host nexa-core\n  HostName 100.64.0.9\n  User admin\n")
+    (etc / "nexa-edge" / "tunnel" / "known_hosts").write_text("203.0.113.5 ssh-ed25519 AAAA\n")
+    (etc / "ssh" / "sshd_config.d").mkdir(parents=True)
+    (etc / "ssh" / "sshd_config.d" / "01-nexa-hardening.conf").write_text(
+        "PasswordAuthentication yes\nPubkeyAuthentication yes\nPermitRootLogin no\nAllowUsers nvidia\n")
 
     def run(cmd, **kw):
         out = {"ollama": "NAME ID SIZE MODIFIED\nllama3.1:8b-instruct-q5_K_M 8f3a2b1c4d5e 5.7 GB 2 weeks ago\n"}.get(cmd[0], "")
         if cmd[:2] == ["ollama", "--version"]:
             out = "ollama version is 0.5.7\n"
+        if cmd[0] == "ssh-keygen":
+            out = "256 SHA256:pVRp0fVg2aoEV23DCb6rqiezpUtz8UQSBNdItQwMEIs 203.0.113.5 (ED25519)\n"
         return types.SimpleNamespace(returncode=0, stdout=out, stderr="")
     p = profile.collect(str(tmp_path / "home"), "hutjena", run=run, etc=str(etc))
     blob = json.dumps(p)
@@ -157,6 +169,10 @@ def test_profile_keeps_settings_and_drops_secrets(tmp_path):
     assert p["firewall"]["settings"] == {"ADMIN_SOURCES": "10.10.50.10"}
     assert p["models"] == [{"name": "llama3.1:8b-instruct-q5_K_M", "digest": "8f3a2b1c4d5e"}]
     assert p["admin"]["windows"] == ["Sat-Sun 00:00-24:00"]
+    assert p["tunnel"]["nexa-core"] == {"hostname": "100.64.0.9", "user": "admin"}
+    assert p["tunnel"]["trusted_hosts"] == ["SHA256:pVRp0fVg2aoEV23DCb6rqiezpUtz8UQSBNdItQwMEIs"]
+    assert "PasswordAuthentication yes" in p["ssh"]["hardening"]
+    assert not profile.contains_secret(p)
     # core keeps it, and refuses one that carries a secret
     stored = validate("node_profile", p)
     assert stored["edge_env"]["NEXA_EDGE_SCHOOL_ID"] == "hutjena"

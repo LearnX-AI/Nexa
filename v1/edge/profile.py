@@ -116,7 +116,7 @@ def collect(home: str, school: str, run: Callable = subprocess.run, etc: str = "
             elif len(f) >= 2 and host in ("nexa-jump", "nexa-core") and f[0] in ("HostName", "User"):
                 tun.setdefault(host, {})[f[0].lower()] = f[1]
         fps = _sh(["ssh-keygen", "-l", "-f", f"{etc}/nexa-edge/tunnel/known_hosts"], run).split("\n")
-        tun["host_key_fingerprints"] = sorted({ln.split()[1] for ln in fps if len(ln.split()) > 1})
+        tun["trusted_hosts"] = sorted({ln.split()[1] for ln in fps if len(ln.split()) > 1})
     except OSError:
         pass
     p["tunnel"] = tun or None
