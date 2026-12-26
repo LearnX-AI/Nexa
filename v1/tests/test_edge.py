@@ -3,6 +3,7 @@ tamper resistance, data minimisation."""
 from __future__ import annotations
 
 import asyncio
+import collections
 import json
 import os
 import shutil
@@ -278,6 +279,7 @@ def school_node(tmp_path, home, monkeypatch):
     monkeypatch.setattr(config, "EDGE_SYNC_INTERVAL_S", 0)
     monkeypatch.setattr(config, "EVIDENCE_THRESHOLDS", {"default": {"min": 0.2, "strong": 0.3}})
     monkeypatch.setattr(edge_web, "CACHE", edge_web.AnswerCache(100, 3600))
+    monkeypatch.setattr(edge_web, "COUNTS", {k: collections.Counter() for k in edge_web.COUNTS})  # fresh per test
     calls = []
 
     async def chat(messages, trace_id=None):
@@ -446,6 +448,7 @@ def slow_school(tmp_path, home, monkeypatch):
                  "GENERATION_QUEUE_TIMEOUT_S": 30.0}.items():
         monkeypatch.setattr(config, k, v)
     monkeypatch.setattr(edge_web, "CACHE", edge_web.AnswerCache(100, 3600))
+    monkeypatch.setattr(edge_web, "COUNTS", {k: collections.Counter() for k in edge_web.COUNTS})  # fresh per test
     from v1.knowledge import limiter
     monkeypatch.setattr(limiter, "GENERATION", limiter.Limiter())
     monkeypatch.setattr(grounding, "GENERATION", limiter.GENERATION)
