@@ -14,6 +14,8 @@ set -uo pipefail
 RUN_AS="${NEXA_EDGE_USER:-$(systemctl show -p User --value nexa-edge-knowledge 2>/dev/null || true)}"; RUN_AS=${RUN_AS:-nexa-edge}
 APP=/opt/nexa-edge/app
 PY=/opt/nexa-edge/venv/bin/python
+# Reports stay private to the service account and root (NEXA-M5-007 H5.7).
+umask 027
 OUT="$(getent passwd "$RUN_AS" | cut -d: -f6 || echo "/home/$RUN_AS")/nexa-evidence"
 GD=/etc/systemd/system/nexa-edge-gateway.service.d
 exec 9>/run/nexa-offline-check.lock

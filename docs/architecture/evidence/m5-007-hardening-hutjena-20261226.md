@@ -8,7 +8,8 @@ Node: Jetson Orin NX, Ubuntu 22.04.5, L4T kernel 5.15.148-tegra. Audit: `v1/edge
 |---|---|---|---|
 | Before (08:35) | 6 | 14 | No firewall; services as `nvidia` (sudo); root SSH login; 521 updates; logs in memory |
 | After `harden.sh basics` + firewall (09:54) | 4 | 5 | Firewall confirmed after a new SSH login and a chat answer ("Lae", Teacher mode) |
-| After part 2 + ownership fixes (11:17) | **1** | **3** | Remaining FAIL: H1.2 (update backlog, being installed by automatic security updates) |
+| After part 2 + ownership fixes (11:17) | 1 | 3 | Remaining FAIL: H1.2 (update backlog) |
+| After 539 security updates, reboot, `447b837` installed (13:56) | **0** | **5** | All six services active after reboot; offline check passed (grounded answer with the internet cut). WARNs: SSH passwords (F-12), disk encryption (F-07), interim v0 chat not sandboxed, 2 data files readable (H5.7, made private by hand), 91 non-security updates |
 
 Final summary (11:17):
 
@@ -45,10 +46,17 @@ RESULT 1 FAIL, 3 WARN
 The tunnel (`127.0.0.1:18103`) and store-and-forward kept working after the move: the core answered through the
 tunnel, and the reports, sync and probe streams were all acknowledged.
 
+## Security update backlog (F-10, F-21)
+
+- The daily apt timers were off in the Jetson image (F-21), so automatic updates would never have run.
+  They were enabled, and `harden.sh` now enables them on every node.
+- `unattended-upgrade` spent many minutes computing a 521-package set at full CPU. Instead, the 539 Ubuntu
+  security updates were installed directly from `jammy-security` only (`apt-get upgrade` with that one
+  source list, keeping existing settings), with all 49 NVIDIA L4T packages held.
+- Rebooted at 12:14. All services came back. `offline_check.sh` passed. The audit showed 0 FAIL.
+
 ## Open (tracked in the findings register)
 
-- **F-10 backlog:** reboot in a maintenance window once automatic updates have installed it; then
-  `offline_check.sh` and the audit.
 - **F-12:** install admin SSH keys, then `KEYS_ONLY=yes harden.sh basics --apply`.
 - **F-07:** disk encryption on the next build.
 - **F-08:** Jetson secure boot, a decision with the supplier.
