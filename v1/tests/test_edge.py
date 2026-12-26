@@ -273,6 +273,9 @@ def school_node(tmp_path, home, monkeypatch):
     monkeypatch.setattr(config, "EDGE_CORE_TOKEN", "t")
     monkeypatch.setattr(config, "EDGE_ANSWER_ROUTE", "core_first")
     monkeypatch.setattr(config, "EDGE_CORE_TIMEOUT_S", 0.5)
+    # No background sync loop in these tests: it would mark the link down (core.invalid) at random
+    # moments and race the tests that set the link state themselves.
+    monkeypatch.setattr(config, "EDGE_SYNC_INTERVAL_S", 0)
     monkeypatch.setattr(config, "EVIDENCE_THRESHOLDS", {"default": {"min": 0.2, "strong": 0.3}})
     monkeypatch.setattr(edge_web, "CACHE", edge_web.AnswerCache(100, 3600))
     calls = []
