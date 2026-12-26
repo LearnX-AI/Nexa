@@ -103,14 +103,14 @@ enrol)
 
 tunnel)
   install -d -m 750 -o root -g nexa-edge "$TUN"
-  if [ ! -f "$TUN/id_ed25519" ]; then
-    ssh-keygen -q -t ed25519 -N '' -C "nexa-tunnel@$SCHOOL-$(hostname)" -f "$TUN/id_ed25519"
+  if [ ! -f "$TUN/id_tunnel" ]; then
+    ssh-keygen -q -t ed25519 -N '' -C "nexa-tunnel@$SCHOOL-$(hostname)" -f "$TUN/id_tunnel"
   fi
-  chown nexa-edge:nexa-edge "$TUN/id_ed25519"; chmod 600 "$TUN/id_ed25519"
+  chown nexa-edge:nexa-edge "$TUN/id_tunnel"; chmod 600 "$TUN/id_tunnel"
   JUMP=$(pf '.tunnel["nexa-jump"].hostname'); JUSER=$(pf '.tunnel["nexa-jump"].user')
   CORE=$(pf '.tunnel["nexa-core"].hostname'); CUSER=$(pf '.tunnel["nexa-core"].user')
   JUMP=${JUMP:-${NEXA_JUMP_HOST:?give --profile or NEXA_JUMP_HOST}}; JUSER=${JUSER:-${NEXA_JUMP_USER:-ubuntu}}
-  CORE=${CORE:-${NEXA_CORE_HOST:?give --profile or NEXA_CORE_HOST}}; CUSER=${CUSER:-${NEXA_CORE_USER:-nexa-tunnel}}
+  CORE=${CORE:-${NEXA_CORE_HOST:?give --profile or NEXA_CORE_HOST}}; CUSER=${CUSER:-${NEXA_CORE_USER:-admin}}
   cat > "$TUN/ssh_config" <<EOF
 Host nexa-jump
   HostName $JUMP
@@ -120,7 +120,7 @@ Host nexa-core
   User $CUSER
   ProxyJump nexa-jump
 Host *
-  IdentityFile $TUN/id_ed25519
+  IdentityFile $TUN/id_tunnel
   IdentitiesOnly yes
   UserKnownHostsFile $TUN/known_hosts
   StrictHostKeyChecking yes
@@ -140,7 +140,7 @@ EOF
   fi
   echo
   echo "== add this PUBLIC key (one line each; nothing secret leaves this node)"
-  PUB=$(cat "$TUN/id_ed25519.pub")
+  PUB=$(cat "$TUN/id_tunnel.pub")
   echo "jump host ($JUSER@$JUMP) ~/.ssh/authorized_keys:"
   echo "  restrict,port-forwarding,permitopen=\"$CORE:22\" $PUB"
   echo "core ($CUSER@$CORE) ~/.ssh/authorized_keys:"
@@ -164,7 +164,7 @@ v0)
   install -d -m 750 -o root -g nexa /etc/nexa-v0
   if [ ! -f "$V0_ENV" ]; then
     install -m 640 -o root -g nexa /dev/null "$V0_ENV"
-    printf 'NEXA_DB_HOST=localhost\nNEXA_IMAGES=off\nNEXA_IDENTITY_MODE=assertion\nNEXA_SCHOOL_ID=%s\nNEXA_REVOCATIONS_FILE=/var/lib/nexa-edge/identity/revocations.json\n' "$SCHOOL" > "$V0_ENV"
+    printf 'NEXA_DB_HOST=127.0.0.1\nNEXA_IMAGES=off\nNEXA_IDENTITY_MODE=assertion\nNEXA_SCHOOL_ID=%s\nNEXA_REVOCATIONS_FILE=/var/lib/nexa-edge/identity/revocations.json\n' "$SCHOOL" > "$V0_ENV"
   fi
   # Settings from the profile (non-secret values only; the profile has no secrets).
   if [ -n "$PROFILE" ]; then
