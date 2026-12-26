@@ -1,6 +1,7 @@
 # NEXA-M5-008: Edge monitoring, remote administration and update control
 
-Status: implemented. Hutjena verification is in the evidence file once deployed.
+Status: **complete**. Verified at Hutjena on 26 Dec 2026: fleet view, a remote audit, a refused update, a signed
+update and a signed rollback. Evidence: `evidence/m5-008-operations-hutjena-20261226.md`.
 
 Builds on:
 - M5-004: the outbox, which delivers each record exactly once, including after time offline;
