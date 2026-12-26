@@ -46,6 +46,10 @@ fi
 echo "== code -> $APP"
 mkdir -p "$APP" "$HOME_DIR" /etc/nexa-edge
 rm -rf "$APP/v1.new" && cp -a "$SRC/v1" "$APP/v1.new" && rm -rf "$APP/v1" && mv "$APP/v1.new" "$APP/v1"
+# What was installed (NEXA-M5-008): the release named by the operator, and a fingerprint of the code itself.
+TREE=$(cd "$APP" && find v1 -type f ! -name '*.pyc' -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16)
+printf '{"release": "%s", "tree": "%s", "installed_at": "%s"}\n' "${NEXA_RELEASE:-unknown}" "$TREE" \
+  "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$APP/RELEASE.json"
 # Code and Python environment belong to root, so a compromised service cannot change what it runs.
 chown -R root:root /opt/nexa-edge && chmod -R go-w /opt/nexa-edge
 # Data belongs to the service. Others may traverse (the school chat opens identity/revocations.json by path).

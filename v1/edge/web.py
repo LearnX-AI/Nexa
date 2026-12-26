@@ -150,6 +150,20 @@ def install_core(app, require_principal) -> None:
             raise HTTPException(status_code=403, detail="Not permitted")
         return {"school_id": school, "revocations": core_revocations(school)}
 
+    @app.get("/v1/edge/fleet")
+    async def edge_fleet(school: Optional[str] = None, details: bool = False,
+                         principal: Principal = Depends(require_principal)):
+        """Each school node's latest health and versions (NEXA-M5-008). No learner content is ever in it."""
+        if not (ADMIN_ROLES & set(principal.roles)):
+            raise HTTPException(status_code=403, detail="Not permitted")
+        if "platform_admin" not in principal.roles and "admin" not in principal.roles:
+            school = principal.school_id
+        rows = core_inbox().fleet(school)
+        if not details:
+            for r in rows:
+                r.pop("health", None)
+        return {"nodes": rows}
+
     @app.get("/v1/edge/inbox/status")
     async def edge_inbox_status(school: Optional[str] = None, principal: Principal = Depends(require_principal)):
         if not (ADMIN_ROLES & set(principal.roles)):
@@ -291,6 +305,14 @@ def install_edge(app, store_of) -> None:
         import asyncio
         if config.EDGE_MODE and config.EDGE_CORE_URL and config.EDGE_CORE_TOKEN and config.EDGE_SYNC_INTERVAL_S > 0:
             asyncio.get_running_loop().create_task(_sync_forever())
+
+    @app.get("/v1/edge/health")
+    async def edge_health(principal: Principal = Depends(require_principal)):
+        """This node's health now, as it is reported to core (NEXA-M5-008)."""
+        if not (ADMIN_ROLES & set(principal.roles)):
+            raise HTTPException(status_code=403, detail="Not permitted")
+        import asyncio
+        return await asyncio.to_thread(node_health)
 
     @app.get("/v1/edge/status")
     async def edge_status(principal: Principal = Depends(require_principal)):
@@ -509,6 +531,22 @@ async def outbox_cycle(transport=None, revocations_get=None) -> Optional[dict]:
     return {"link": "up" if Link.up else "down", **r.__dict__}
 
 
+def node_health() -> dict:
+    """This node's health and version state (NEXA-M5-008): states, versions and counts only."""
+    from .health import collect
+    link = {"up": Link.up, "last_ok": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(Link.last_ok)) if Link.last_ok else None,
+            "online": core_online()}
+    return collect(config.EDGE_HOME, config.EDGE_SCHOOL_ID, outbox_status=lambda: edge_outbox_store().status(0),
+                   link=link)
+
+
+def enqueue_health() -> None:
+    try:
+        edge_outbox_store().enqueue("health", "node_health", node_health())
+    except Exception:  # noqa: BLE001 - a health report is never worth breaking the loop
+        pass
+
+
 def enqueue_report() -> None:
     """Counts only, through the outbox: a report made offline is delivered later, once."""
     from .edgestore import current_version
@@ -527,9 +565,12 @@ async def _sync_forever() -> None:
     import asyncio
 
     from .sync import SyncError, pull
-    last_pull, last_prune = 0.0, 0.0
+    last_pull, last_prune, last_health = 0.0, 0.0, 0.0
     while True:
         now = time.time()
+        if config.EDGE_OUTBOX and now - last_health >= config.EDGE_HEALTH_INTERVAL_S:
+            last_health = now
+            await asyncio.to_thread(enqueue_health)
         if now - last_pull >= config.EDGE_SYNC_INTERVAL_S:
             last_pull = now
             try:
