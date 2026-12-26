@@ -36,34 +36,40 @@ def integrity(path: str) -> tuple[bool, str]:
 
 
 def package_status(home: str, key: Optional[bytes]) -> dict[str, Any]:
+    """The installed package as sync installed it: the manifest it was installed with (its signature was
+    checked at install; the installed copy keeps only manifest.json), an intact database, and every source in
+    the database exactly as the manifest lists it (the same check install makes)."""
     from .edgestore import current_version, package_dir
-    from .package import verify
+    from .package import db_sources, verify
     v = current_version(home)
     if v is None:
         return {"ok": False, "detail": "no package installed"}
     d = package_dir(home, v)
     try:
         raw = open(os.path.join(d, "manifest.json"), "rb").read()
-        sig = open(os.path.join(d, "manifest.sig")).read()
     except OSError as exc:
         return {"ok": False, "version": v, "detail": f"manifest missing: {exc}"}
-    if key is not None and not verify(raw, sig, key):
+    sig_path = os.path.join(d, "manifest.sig")
+    if key is not None and os.path.exists(sig_path) and not verify(raw, open(sig_path).read(), key):
         return {"ok": False, "version": v, "detail": "manifest signature does not match"}
-    m = json.loads(raw)
-    ok, detail = integrity(os.path.join(d, "knowledge.sqlite"))
+    try:
+        m = json.loads(raw)
+    except ValueError:
+        return {"ok": False, "version": v, "detail": "manifest.json unreadable"}
+    db = os.path.join(d, "knowledge.sqlite")
+    ok, detail = integrity(db)
     if not ok:
         return {"ok": False, "version": v, "detail": f"knowledge.sqlite damaged: {detail}"}
     try:
-        db = sqlite3.connect(f"file:{os.path.join(d, 'knowledge.sqlite')}?mode=ro", uri=True)
-        tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        n = db.execute("SELECT COUNT(*) FROM chunks").fetchone()[0] if "chunks" in tables else None
-        db.close()
+        have = db_sources(db)
     except sqlite3.DatabaseError as exc:
         return {"ok": False, "version": v, "detail": f"knowledge.sqlite unreadable: {exc}"}
-    want = (m.get("stats") or {}).get("chunks")
-    if n is not None and want is not None and n != want:
-        return {"ok": False, "version": v, "detail": f"{n} chunks, the signed manifest says {want}"}
-    return {"ok": True, "version": v, "detail": f"signature ok, database ok, {n} chunks"}
+    want = m.get("sources") or {}
+    field = "content_sha256" if want and all("content_sha256" in w for w in want.values()) else "sha256"
+    bad = sorted(s for s in set(have) | set(want) if have.get(s, {}).get(field) != want.get(s, {}).get(field))
+    if bad:
+        return {"ok": False, "version": v, "detail": f"{len(bad)} source(s) differ from the manifest (first: {bad[0]})"}
+    return {"ok": True, "version": v, "detail": f"database ok, {len(have)} sources match the manifest"}
 
 
 def check(home: str, key: Optional[bytes] = None) -> list[dict[str, Any]]:

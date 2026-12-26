@@ -602,3 +602,23 @@ def test_answer_cache_key_separates_courses():
     k12 = AnswerCache.key(1, P(), "What is photosynthesis?", None, scope(context={"grades": [12]}))
     k12b = AnswerCache.key(1, P(), "what is photosynthesis", None, scope(context={"grades": [12]}))
     assert k11 != k12 and k12 == k12b
+
+
+def test_recover_check_accepts_an_installed_package_and_finds_tampering(tmp_path, home):
+    """NEXA-M5-009: an installed package keeps only manifest.json (the signature is checked at install);
+    the recovery check verifies the database against it, as install does."""
+    import sqlite3
+
+    from v1.edge import recover
+    full = _build(tmp_path, corpus(), 1)[0]
+    asyncio.run(sync.install_bundle(home, full.bundle, KEY, "pomnsoe", _probe))
+    st = recover.package_status(home, KEY)
+    assert st["ok"] and st["version"] == 1, st
+    db = sqlite3.connect(os.path.join(home, "packages", "v1", "knowledge.sqlite"))
+    tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    src = "sources" if "sources" in tables else sorted(tables)[0]
+    db.execute(f"DELETE FROM {src} WHERE rowid = (SELECT MIN(rowid) FROM {src})")
+    db.commit()
+    db.close()
+    st = recover.package_status(home, KEY)
+    assert not st["ok"] and "differ from the manifest" in st["detail"], st
