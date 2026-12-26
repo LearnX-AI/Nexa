@@ -194,6 +194,81 @@ def _release(a) -> int:
     return 0
 
 
+def _enroll_code(a) -> int:
+    """On core NEXA: a one-time code for (re)enrolling a school node (NEXA-M5-009)."""
+    from ..knowledge import config
+    from .enroll import make_code
+    code = make_code(config.EDGE_PACKAGE_DIR, a.school, a.node, int(a.ttl_min * 60), os.environ.get("USER", ""))
+    print(f"enrolment code for {a.school}/{a.node}, valid {a.ttl_min:g} minutes, once:\n\n    {code}\n")
+    print("On the node, as root:  edge.cli enroll --code <code>   (read it out or type it; do not email or paste it)")
+    return 0
+
+
+def _node_revoke(a) -> int:
+    """On core NEXA: stop every token of a school node, e.g. when it is lost or replaced (NEXA-M5-009)."""
+    from ..knowledge import config
+    from .enroll import revoke_before, subject
+    sub = subject(a.school, a.node)
+    revoke_before(config.EDGE_PACKAGE_DIR, sub, time.time() + 1)
+    print(f"revoked every token of {sub}; enrol a node again with a new code to give it a new token")
+    return 0
+
+
+def _enroll(a) -> int:
+    """On a (re)built school node, as root: fetch this node's credentials from core with a one-time code."""
+    import socket
+
+    import httpx
+
+    from ..knowledge import config
+    from .enroll import update_env
+    node = a.node or socket.gethostname()
+    url = config.EDGE_CORE_URL.rstrip("/") + "/v1/edge/enroll"
+    r = httpx.post(url, json={"code": a.code, "node": node}, timeout=30)
+    if r.status_code != 200:
+        print(f"refused by core: {r.status_code} {r.json().get('detail') if r.headers.get('content-type', '').startswith('application/json') else r.text[:200]}")
+        return 1
+    b = r.json()
+    update_env(a.env, {"NEXA_EDGE_CORE_TOKEN": b["core_token"], "NEXA_EDGE_SYNC_KEY": b["sync_key"],
+                       "NEXA_EDGE_SCHOOL_ID": b["school_id"]})
+    print(f"enrolled as {b['subject']}; token valid until "
+          f"{time.strftime('%Y-%m-%d', time.gmtime(b['expires_at']))}; credentials written to {a.env} "
+          "(not shown). Restart: systemctl restart nexa-edge-gateway nexa-edge-knowledge")
+    return 0
+
+
+async def _recover(a) -> int:
+    """On a school node: find and repair damaged local state (NEXA-M5-009)."""
+    from ..knowledge import config
+    from . import recover, web
+    key = web.sync_key()
+    if a.action == "check":
+        rows = recover.check(config.EDGE_HOME, key)
+        for r in rows:
+            print(f"{'OK  ' if r['ok'] else 'BAD '} {r['item']:28} {r['detail']}")
+        bad = [r for r in rows if not r["ok"]]
+        print("RESULT " + ("all sound" if not bad else f"{len(bad)} damaged: " + ", ".join(r["item"] for r in bad)))
+        return 1 if bad else 0
+    if a.action == "outbox":
+        print(json.dumps(recover.reset_outbox(config.EDGE_HOME)))
+        return 0
+    r = await recover.refetch_package(config.EDGE_HOME, config.EDGE_CORE_URL, config.EDGE_CORE_TOKEN, key,
+                                      config.EDGE_SCHOOL_ID, probe=web.embed_probe, reembed=web.reembed_fn())
+    print(json.dumps(r))
+    return 0
+
+
+def _profile(a) -> int:
+    """On core NEXA: a school node's latest configuration profile, without secrets (NEXA-M5-009)."""
+    from . import web
+    p = web.core_inbox().profile(a.school, a.node or None)
+    if not p:
+        print(f"no profile from {a.school} yet")
+        return 1
+    print(json.dumps(p, indent=1))
+    return 0
+
+
 def _health(a) -> int:
     """On a school node: the health record it sends to core (NEXA-M5-008)."""
     from . import web
@@ -346,6 +421,22 @@ def main() -> int:
     rl.add_argument("--commit", required=True, help="git commit or ref, e.g. origin/main")
     rl.add_argument("--repo", default=".")
     rl.add_argument("--key", required=True, help="the operator's SSH private key")
+    ec = sub.add_parser("enroll-code", help="on core: one-time code to (re)enrol a school node (NEXA-M5-009)")
+    ec.add_argument("--school", required=True)
+    ec.add_argument("--node", required=True, help="the node's host name")
+    ec.add_argument("--ttl-min", type=float, default=60)
+    nr = sub.add_parser("node-revoke", help="on core: stop every token of a school node (NEXA-M5-009)")
+    nr.add_argument("--school", required=True)
+    nr.add_argument("--node", required=True)
+    rc = sub.add_parser("recover", help="on a school node: check and repair damaged local state (NEXA-M5-009)")
+    rc.add_argument("action", choices=["check", "outbox", "package"])
+    pf = sub.add_parser("profile", help="on core: a school node's configuration, without secrets (NEXA-M5-009)")
+    pf.add_argument("--school", required=True)
+    pf.add_argument("--node", default="")
+    en = sub.add_parser("enroll", help="on a school node, as root: fetch credentials with a one-time code")
+    en.add_argument("--code", required=True)
+    en.add_argument("--node", default="", help="host name to enrol as (default: this host)")
+    en.add_argument("--env", default="/etc/nexa-edge/edge.env")
     hp = sub.add_parser("health", help="this node's health record, as sent to core (NEXA-M5-008)")
     hp.add_argument("--send", action="store_true", help="also queue it for core now")
     fp = sub.add_parser("fleet", help="on core: every school node's health and versions (NEXA-M5-008)")
@@ -355,6 +446,16 @@ def main() -> int:
     a = ap.parse_args()
     if a.cmd == "health":
         return _health(a)
+    if a.cmd == "enroll-code":
+        return _enroll_code(a)
+    if a.cmd == "node-revoke":
+        return _node_revoke(a)
+    if a.cmd == "enroll":
+        return _enroll(a)
+    if a.cmd == "profile":
+        return _profile(a)
+    if a.cmd == "recover":
+        return asyncio.run(_recover(a))
     if a.cmd == "admin":
         return _admin(a)
     if a.cmd == "release":

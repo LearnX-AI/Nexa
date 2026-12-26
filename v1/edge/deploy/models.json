@@ -1,0 +1,10 @@
+{
+  "schema": "nexa.edge-models/1",
+  "note": "NEXA-M5-009: the models a school node serves, with the digests running at Hutjena on 26 Dec 2026 (ollama list ID). rebuild.sh pulls them and refuses a model whose digest differs; change this file by PR (with the eval gate) to change a model.",
+  "ollama_version": "0.32.0",
+  "models": [
+    {"name": "llama3.1:8b-instruct-q5_K_M", "digest": "27fe1b0ab52c", "role": "answers (nexa-chat-precise)"},
+    {"name": "llama3.1:8b-instruct-q4_K_M", "digest": "46e0c10c039e", "role": "fallback for nexa-chat-precise (M5-002 model switch)"},
+    {"name": "nomic-embed-text:latest", "digest": "0a109f422b47", "role": "search embeddings (nexa-embed-default)"}
+  ]
+}

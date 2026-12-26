@@ -32,6 +32,13 @@ async def require_principal(
     # the Tool Gateway, and only with the scopes the agent's policy granted.
     if claims.get("typ") == "delegated" and claims.get("nexa_aud") != "nexa-tool-gateway":
         raise HTTPException(status_code=401, detail="This delegated token is not for this service")
+    # A school node's token stops working when the node is re-enrolled or revoked (NEXA-M5-009).
+    if "edge_node" in claims.get("roles", ()):
+        from . import config as kconfig
+        if kconfig.EDGE_PACKAGE_DIR:
+            from ..edge.enroll import token_revoked
+            if token_revoked(kconfig.EDGE_PACKAGE_DIR, claims["sub"], claims.get("iat")):
+                raise HTTPException(status_code=401, detail="This node token has been revoked")
     return Principal(
         subject=claims["sub"],
         roles=tuple(claims.get("roles", ())),

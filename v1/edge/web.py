@@ -150,6 +150,24 @@ def install_core(app, require_principal) -> None:
             raise HTTPException(status_code=403, detail="Not permitted")
         return {"school_id": school, "revocations": core_revocations(school)}
 
+    @app.post("/v1/edge/enroll")
+    async def edge_enroll(request: Request):
+        """A (re)built school node exchanges a one-time enrolment code for its credentials (NEXA-M5-009).
+        No bearer token: the code is the proof. Reached through the node's SSH tunnel."""
+        from ..identity.tokens import issue_token
+        from .enroll import EnrollError, redeem
+        master = os.environ.get("NEXA_EDGE_MASTER_KEY", "")
+        if not config.EDGE_PACKAGE_DIR or len(master) != 64:
+            raise HTTPException(status_code=503, detail="this core cannot enrol school nodes")
+        try:
+            body = await request.json()
+            return redeem(config.EDGE_PACKAGE_DIR, str(body.get("code") or ""), str(body.get("node") or ""),
+                          bytes.fromhex(master), issue_token)
+        except EnrollError as exc:
+            raise HTTPException(status_code=403, detail=str(exc))
+        except (ValueError, AttributeError):
+            raise HTTPException(status_code=400, detail="code and node are required")
+
     @app.get("/v1/edge/admin/{school}/commands")
     async def edge_admin_commands(school: str, principal: Principal = Depends(require_principal)):
         """Signed operator commands waiting for a school's nodes (NEXA-M5-008). Each node checks the
@@ -587,6 +605,21 @@ async def admin_cycle(get=None) -> dict:
             out["results"] += 1
         except (OSError, ValueError):
             continue
+    # the node profile (NEXA-M5-009), when it has changed since it was last sent
+    prof_p = os.path.join(adm, "profile.json")
+    if os.path.exists(prof_p):
+        try:
+            from .profile import digest
+            prof = json.load(open(prof_p))
+            d = digest(prof)
+            sent_p = os.path.join(adm, "profile.sent")
+            if not os.path.exists(sent_p) or open(sent_p).read().strip() != d:
+                edge_outbox_store().enqueue("profile", "node_profile", prof, record_id="profile-" + d)
+                with open(sent_p, "w") as fh:
+                    fh.write(d)
+                out["profile"] = d
+        except (OSError, ValueError):
+            pass
     if not (config.EDGE_CORE_URL and config.EDGE_CORE_TOKEN):
         return out
     base = config.EDGE_CORE_URL.rstrip("/")

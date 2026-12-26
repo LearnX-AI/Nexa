@@ -195,6 +195,8 @@ def test_agent_refuses_forged_and_runs_nothing(tmp_path, keys, monkeypatch):
     run = FakeRun()
     ag = _agent(tmp_path, keys, run)
     _drop(ag, admin.sign_command(admin.make_command("hutjena", "reboot"), keys.rogue))
+    ag.profile(force=True)   # the routine read-only profile (M5-009) is fresh, so any call below is the command's
+    run.calls.clear()
     [r] = ag.run_once()
     assert r["status"] == "refused" and run.calls == []
 

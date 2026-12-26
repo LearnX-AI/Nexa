@@ -287,6 +287,36 @@
       "status": "enforced"
     },
     {
+      "id": "E11",
+      "name": "Node profile (configuration backup)",
+      "direction": "edge→central",
+      "category": "operational",
+      "data": [
+        "platform and versions (L4T, code release, package, chat code hash)",
+        "network address, gateway, DNS",
+        "firewall and SSH settings, maintenance windows",
+        "non-secret settings of edge.env and v0.env",
+        "model names and digests, Ollama settings",
+        "tunnel endpoints and trusted host-key fingerprints",
+        "enabled services"
+      ],
+      "purpose": "Rebuild a replacement node to the same configuration without relying on local knowledge (NEXA-M5-009)",
+      "sensitivity": "internal",
+      "treatment": "sync",
+      "retention_edge": "latest only (/var/lib/nexa-edge/admin/profile.json), refreshed every 6 h",
+      "retention_central": "every changed version, 365 days (proposed); the latest is used for a rebuild",
+      "basis": "Operation and recovery of the service; no personal data and no secrets",
+      "owner": "NEXA operations",
+      "sync_behaviour": "Outbox stream 'profile', kind 'node_profile', only when its digest changes. Secrets are dropped on the node by name and by value (profile.SECRET_NAME / SECRET_VALUE) and core refuses a profile that still carries one",
+      "outbox_stream": "profile",
+      "inbox_kind": "node_profile",
+      "enforced_by": [
+        "v1/edge/profile.py collect",
+        "v1/edge/inbox.py validate node_profile"
+      ],
+      "status": "enforced"
+    },
+    {
       "id": "L1",
       "name": "Chat transcripts at the school",
       "direction": "local (edge)",
@@ -659,6 +689,32 @@
       ],
       "enforced_by": [
         "v1/edge/admin.py check_release, Agent.update_code"
+      ],
+      "status": "enforced"
+    },
+    {
+      "id": "C7",
+      "name": "Node enrolment credentials",
+      "direction": "central→edge",
+      "category": "operational",
+      "data": [
+        "the node's core token (subject edge:<school>:<node>, role edge_node, 180 days)",
+        "the school's sync key"
+      ],
+      "purpose": "Give a rebuilt or replacement node its credentials without copying secrets by hand (NEXA-M5-009)",
+      "sensitivity": "internal",
+      "treatment": "sync",
+      "retention_edge": "in /etc/nexa-edge/edge.env (root and nexa-edge only) until replaced",
+      "retention_central": "core keeps only the sha256 of each one-time code, and the enrolment log (who, when, which node), 365 days (proposed)",
+      "basis": "Operation and security of the service; no personal data. The values are secrets: sent only over the core tunnel, never shown or logged",
+      "owner": "NEXA operations",
+      "sync_behaviour": "Issued once per one-time code (single use, bound to school and node, at most 12 h) over the core tunnel; enrolment revokes the node's earlier tokens; node-revoke stops them all",
+      "endpoints": [
+        "POST /v1/edge/enroll"
+      ],
+      "enforced_by": [
+        "v1/edge/enroll.py redeem",
+        "v1/knowledge/auth.py token_revoked"
       ],
       "status": "enforced"
     },

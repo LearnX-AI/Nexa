@@ -1,0 +1,17 @@
+# NEXA-M5-009: the interim v0 chat (LMS widget) on a school node, as running at Hutjena since Dec 2026.
+# Installed by rebuild.sh as /etc/systemd/system/nexa.service.
+[Unit]
+Description=NEXA v0 (school LMS chat widget)
+After=network-online.target ollama.service mariadb.service
+Wants=network-online.target ollama.service mariadb.service
+
+[Service]
+User=nexa
+WorkingDirectory=/opt/nexa-v0
+EnvironmentFile=/etc/nexa-v0/v0.env
+ExecStart=/opt/nexa-v0/venv/bin/uvicorn main:app --host 0.0.0.0 --port 8000
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

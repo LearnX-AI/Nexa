@@ -17,6 +17,12 @@
 set -u
 CMD=${1:-help}; APPLY=no; [ "${2:-}" = "--apply" ] && APPLY=yes
 [ "$(id -u)" = 0 ] || { echo "run with sudo"; exit 2; }
+# Settings from the last apply on this node (NEXA-M5-009: kept in the node profile at core, so a rebuild
+# restores them); the environment overrides them.
+SAVED=/etc/nexa-edge/harden.env
+for k in ADMIN_SOURCES CHAT_SOURCES LMS_SOURCES ADMIN_USERS KEYS_ONLY; do
+  if [ -z "${!k:-}" ] && [ -f "$SAVED" ]; then v=$(sed -n "s/^$k=\"\{0,1\}\([^\"]*\)\"\{0,1\}$/\1/p" "$SAVED" | tail -1); [ -n "$v" ] && export "$k=$v"; fi
+done
 ADMIN_SOURCES=${ADMIN_SOURCES:-10.10.50.10}
 CHAT_SOURCES=${CHAT_SOURCES:-10.10.50.0/24}
 LMS_SOURCES=${LMS_SOURCES:-10.10.50.10}
@@ -169,9 +175,17 @@ CONF
   return 1
 }
 
+save_settings() {
+  [ "$APPLY" = yes ] || return 0
+  mkdir -p /etc/nexa-edge
+  printf 'ADMIN_SOURCES="%s"\nCHAT_SOURCES="%s"\nLMS_SOURCES="%s"\nADMIN_USERS="%s"\nKEYS_ONLY="%s"\n' \
+    "$ADMIN_SOURCES" "$CHAT_SOURCES" "$LMS_SOURCES" "$ADMIN_USERS" "${KEYS_ONLY:-no}" > "$SAVED"
+  chmod 644 "$SAVED"
+}
+
 case "$CMD" in
-  basics) basics ;;
-  firewall) firewall ;;
+  basics) basics && save_settings ;;
+  firewall) firewall && save_settings ;;
   tunnel) tunnel ;;
   firewall-confirm)
     systemctl stop nexa-fw-rollback.timer 2>/dev/null && echo "confirmed: the firewall stays on" || echo "no pending undo (already confirmed, or it already switched off)"
