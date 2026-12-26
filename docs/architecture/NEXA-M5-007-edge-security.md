@@ -1,7 +1,8 @@
 # NEXA-M5-007: Edge security, hardening and secrets management
 
-Status: **in progress**. The threat model and checklist are complete. Hutjena's audit results feed the
-findings register (section 6).
+Status: **complete for the pilot node** (26 Dec 2026). The threat model and checklist are done. At Hutjena, every
+critical finding is fixed and the rest are tracked (section 6). Secrets follow the approved mechanism (section 5).
+Evidence: `evidence/m5-007-hardening-hutjena-20261226.md`.
 Applies to: school edge nodes (pilot: Hutjena, NVIDIA Jetson, Ubuntu). It does not cover school LMS
 servers: NEXA is never installed on them (M5-001).
 
@@ -128,8 +129,8 @@ M1-006 is the approved mechanism; this section applies it to the school node.
 
 | ID | Finding | Severity | State | Owner |
 |---|---|---|---|---|
-| F-01 | `nexa-edge-gateway`, `nexa-edge-knowledge` and `nexa-core-tunnel` run as `nvidia`, the interactive admin account (in `sudo`). The chat runs as `nexa` with no login. | High | **fix ready** (part 2): `install.sh` creates `nexa-edge` (no login, no sudo) with code owned by root; `harden.sh tunnel` moves the tunnel and its key to `/etc/nexa-edge/tunnel` | NEXA engineering |
-| F-02 | No systemd sandboxing: `systemd-analyze security` rates all three NEXA units UNSAFE | Medium | **fix ready** (part 2): sandbox drop-in for the edge services, removed automatically if they don't come back healthy; sandboxed tunnel unit. The chat (`nexa.service`, interim v0) is tracked until it is replaced | NEXA engineering |
+| F-01 | `nexa-edge-gateway`, `nexa-edge-knowledge` and `nexa-core-tunnel` run as `nvidia`, the interactive admin account (in `sudo`). The chat runs as `nexa` with no login. | High | **fixed** at Hutjena (26 Dec): `install.sh` creates `nexa-edge` (no login, no sudo) with code owned by root; `harden.sh tunnel` moves the tunnel and its key to `/etc/nexa-edge/tunnel` | NEXA engineering |
+| F-02 | No systemd sandboxing: `systemd-analyze security` rates all three NEXA units UNSAFE | Medium | **fixed** at Hutjena for the edge services and tunnel (26 Dec): sandbox drop-in for the edge services, removed automatically if they don't come back healthy; sandboxed tunnel unit. The chat (`nexa.service`, interim v0) is tracked until it is replaced | NEXA engineering |
 | F-03 | No host firewall. 9 ports open to the network, including printing (631) and rpcbind (111), which the node does not use | High | **fixed** at Hutjena (26 Dec): firewall on and confirmed; printing (a snap) disabled; rpcbind masked | NEXA operations |
 | F-04 | Local service token valid for 10 years | Low | open | NEXA engineering |
 | F-05 | `/assets` PDF names guessable from the time they were made, and served without sign-in | Medium | **fixed** in this change | NEXA engineering |
@@ -147,7 +148,7 @@ M1-006 is the approved mechanism; this section applies it to the school node.
 | F-17 | The supplier's setup kit `/opt/twsetup` (run as root by the one-time `twInit` service, when a factory file is present) was owned by `nvidia` | Medium | **fixed** at Hutjena (26 Dec): root-owned, `twInit` disabled. `twsetup` (USB/OTG switch) kept | NEXA operations |
 | F-18 | DGX: `~/.ssh/authorized_keys` group-writable | Low | open: `chmod 600` | NEXA operations |
 | F-19 | `/boot` (kernel, device tree, `extlinux.conf`) belonged to `nvidia`, from the Jetson image: `nvidia` could change what the node boots | Critical | **fixed** at Hutjena (26 Dec): root-owned. H2.5 now checks inside `/boot` | NEXA operations |
-| F-20 | The core rejected the node's identity events (`unknown kind 'identity_event'`): the core's knowledge service was still the M5-004 version | Medium | open: deploy current `main` to the core (eval gate), then `edge.cli outbox requeue` on the node | NEXA operations |
+| F-20 | The core rejected the node's identity events (`unknown kind 'identity_event'`): the core's knowledge service was still the M5-004 version | Medium | **fixed** (26 Dec): core at `d8f439f`; 9 events requeued and acknowledged | NEXA operations |
 
 
 
