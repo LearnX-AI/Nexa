@@ -45,7 +45,7 @@ MAX_TTL_S = 7 * 86400
 SERVICES = ("nexa", "nexa-edge-gateway", "nexa-edge-knowledge", "nexa-core-tunnel", "ollama")
 # name -> (disruptive, allowed argument names). Nothing outside this list can run.
 ACTIONS: dict[str, tuple[bool, set]] = {
-    "collect_state": (False, set()),        # refresh OS-update and audit state now
+    "collect_state": (False, set()),        # refresh OS-update and audit state, and the node profile, now
     "run_audit": (False, set()),            # security_audit.sh --summary (counts and check IDs)
     "run_boundary_check": (False, set()),   # data_boundary_check.sh (PASS/FAIL lines)
     "restart_service": (True, {"service"}),
@@ -412,6 +412,7 @@ class Agent:
         extra: dict = {}
         if a == "collect_state":
             st = self.node_state(force=True)
+            self.profile(force=True)
             return True, "state refreshed", {"summary": st}
         if a == "run_audit":
             c = self.audit_counts()
@@ -468,16 +469,30 @@ class Agent:
         os.remove(path)
         return rec
 
+    def profile(self, force: bool = False) -> Optional[dict]:
+        """The node's configuration without secrets (NEXA-M5-009), for core to keep."""
+        from .profile import collect
+        p = os.path.join(self.admin, "profile.json")
+        if not force and os.path.exists(p) and time.time() - os.path.getmtime(p) < 6 * 3600:
+            return None
+        prof = collect(self.home, self.school, run=self.run)
+        with open(p + ".tmp", "w") as fh:
+            json.dump(prof, fh)
+        os.chmod(p + ".tmp", 0o644)
+        os.replace(p + ".tmp", p)
+        return prof
+
     def run_once(self) -> list[dict]:
         out = []
         inbox = os.path.join(self.admin, "inbox")
         for name in sorted(os.listdir(inbox)):
             if name.endswith(".json"):
                 out.append(self.process(os.path.join(inbox, name)))
-        try:
-            self.node_state()
-        except Exception:  # noqa: BLE001
-            pass
+        for step in (self.node_state, self.profile):
+            try:
+                step()
+            except Exception:  # noqa: BLE001 - state and profile are best effort
+                pass
         return out
 
 

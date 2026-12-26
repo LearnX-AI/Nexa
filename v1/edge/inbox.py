@@ -103,6 +103,15 @@ def validate(kind: str, payload: Any) -> Any:
         if payload.get("status") not in ("ok", "failed", "refused"):
             raise Rejected("admin_result needs status ok, failed or refused")
         return {k: v for k, v in payload.items() if k in keep}
+    if kind == "node_profile":
+        # NEXA-M5-009: configuration without secrets.
+        from .profile import KEYS as PROFILE_KEYS, SCHEMA as PROFILE_SCHEMA, contains_secret
+        if payload.get("schema") != PROFILE_SCHEMA:
+            raise Rejected("node_profile needs schema " + PROFILE_SCHEMA)
+        kept = {k: v for k, v in payload.items() if k in PROFILE_KEYS}
+        if contains_secret({k: v for k, v in kept.items() if k != "models"}):
+            raise Rejected("node_profile may not contain anything that looks like a secret")
+        return kept
     if kind == "probe":
         if set(payload) - {"n", "run", "at"}:
             raise Rejected("probe carries only n, run and at")
@@ -237,6 +246,14 @@ class Inbox:
             row.update({"node_id": node, "school": school or row.get("school"), "received_at": received, "health": h})
             out.append(row)
         return sorted(out, key=lambda r: ({"offline": 0, "stale": 1, "attention": 2, "ok": 3}[r["state"]], r["school"] or ""))
+
+    def profile(self, school_id: str, node: Optional[str] = None) -> Optional[dict]:
+        """The latest configuration profile of a school's node (NEXA-M5-009)."""
+        q = ("SELECT node, payload, received_at FROM inbox WHERE kind='node_profile' AND status='committed' "
+             "AND school_id=?" + (" AND json_extract(payload, '$.node')=?" if node else "") + " ORDER BY received_at DESC LIMIT 1")
+        with self._db() as db:
+            r = db.execute(q, [school_id] + ([node] if node else [])).fetchone()
+        return dict(json.loads(r[1]), node_id=r[0], received_at=r[2]) if r else None
 
     def admin_results(self, school_id: Optional[str] = None, limit: int = 50) -> list[dict]:
         """Operator command results reported by nodes (NEXA-M5-008), newest first."""

@@ -69,7 +69,7 @@ def _inbox_kinds() -> set:
 
 def test_every_inbox_kind_is_registered():
     kinds = _inbox_kinds()
-    assert kinds == {"report", "sync_event", "identity_event", "revocation", "probe", "node_health", "admin_result"}
+    assert kinds == {"report", "sync_event", "identity_event", "revocation", "probe", "node_health", "admin_result", "node_profile"}
     registered = {f.get("inbox_kind") for f in FLOWS}
     assert kinds <= registered, kinds - registered
 
@@ -81,7 +81,7 @@ def test_every_outbox_stream_is_registered():
         streams |= set(re.findall(r'\.enqueue\("([a-z_]+)",\s*"[a-z_]+"', src))
         # IdentityState.enqueue(kind, ...) is wired to the "identity" stream in web.py
         streams |= set(re.findall(r'enqueue\("([a-z_]+)", kind', src))
-    assert {"sync", "reports", "identity", "probe", "health"} <= streams
+    assert {"sync", "reports", "identity", "probe", "health", "admin", "profile"} <= streams
     registered = {f.get("outbox_stream") for f in FLOWS}
     assert streams <= registered, streams - registered
 
@@ -92,7 +92,8 @@ def test_no_transcript_leaves_the_school():
         stored = inbox_mod.validate(kind, {
             "event": "provisional_grant" if kind == "identity_event" else "x", "subject": "moodle:1",
             "not_before": 1, "user_prompt": "secret question", "nexa_response": "a", "user_name": "N",
-            "question": "q", "text": "t", "schema": "nexa.node-health/1", "status": "ok"}) if kind != "probe" else None
+            "question": "q", "text": "t", "status": "ok",
+            "schema": "nexa.node-profile/1" if kind == "node_profile" else "nexa.node-health/1"}) if kind != "probe" else None
         if stored is not None:
             for k in ("user_prompt", "nexa_response", "user_name", "question", "text"):
                 assert k not in stored, (kind, k)
