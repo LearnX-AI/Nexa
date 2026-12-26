@@ -180,6 +180,8 @@ EDGE_STALE_DAYS = int(os.environ.get("NEXA_EDGE_STALE_DAYS", "45"))
 # Store-and-forward to core NEXA (NEXA-M5-004): the school server's outbox and core's inbox.
 EDGE_OUTBOX = os.environ.get("NEXA_EDGE_OUTBOX", "on").lower() != "off"
 EDGE_OUTBOX_INTERVAL_S = int(os.environ.get("NEXA_EDGE_OUTBOX_INTERVAL_S", "60"))
+# NEXA-M5-008: how often a school node reports its health to core (through the outbox).
+EDGE_HEALTH_INTERVAL_S = int(os.environ.get("NEXA_EDGE_HEALTH_INTERVAL_S", "900"))
 EDGE_OUTBOX_BATCH = int(os.environ.get("NEXA_EDGE_OUTBOX_BATCH", "50"))
 EDGE_OUTBOX_BATCH_KB = int(os.environ.get("NEXA_EDGE_OUTBOX_BATCH_KB", "256"))
 EDGE_OUTBOX_ITEM_MAX_KB = int(os.environ.get("NEXA_EDGE_OUTBOX_ITEM_MAX_KB", "64"))

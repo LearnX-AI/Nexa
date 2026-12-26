@@ -228,6 +228,39 @@
       "status": "needs-decision"
     },
     {
+      "id": "E9",
+      "name": "Node health and version reports",
+      "direction": "edge→central",
+      "category": "operational",
+      "data": [
+        "service states, link state, disk free, memory, load, temperature",
+        "model names, digests and sizes",
+        "curriculum package version, sources and chunks",
+        "sync and outbox backlog counts",
+        "code release, chat version hash, OS release",
+        "OS security updates pending, reboot needed, security audit counts"
+      ],
+      "purpose": "Operators see each node's health and version state, and act on problems (NEXA-M5-008)",
+      "sensitivity": "internal",
+      "treatment": "sync",
+      "retention_edge": "outbox copy 30 days after acknowledgement",
+      "retention_central": "latest per node kept for the fleet view; history 90 days (proposed)",
+      "basis": "Operation and security of the service; no personal data: no chats, questions, uploads, users or identities",
+      "owner": "NEXA operations",
+      "sync_behaviour": "Outbox stream 'health', kind 'node_health', every 15 minutes; the inbox keeps only the listed keys and refuses any record containing an email address",
+      "outbox_stream": "health",
+      "inbox_kind": "node_health",
+      "endpoints": [
+        "GET /v1/edge/fleet",
+        "GET /v1/edge/health"
+      ],
+      "enforced_by": [
+        "v1/edge/health.py collect (reads no learner data)",
+        "v1/edge/inbox.py validate node_health"
+      ],
+      "status": "enforced"
+    },
+    {
       "id": "L1",
       "name": "Chat transcripts at the school",
       "direction": "local (edge)",

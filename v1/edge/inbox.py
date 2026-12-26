@@ -87,6 +87,15 @@ def validate(kind: str, payload: Any) -> Any:
         if not (payload.get("subject") or payload.get("email")) or not isinstance(payload.get("not_before"), (int, float)):
             raise Rejected("a revocation needs a subject or an email, and not_before")
         return {k: v for k, v in payload.items() if k in {"subject", "email", "not_before", "until", "reason"}}
+    if kind == "node_health":
+        # NEXA-M5-008: state, versions and counts only; never anything that identifies a person.
+        from .health import KEYS as HEALTH_KEYS
+        if payload.get("schema") != "nexa.node-health/1":
+            raise Rejected("node_health needs schema nexa.node-health/1")
+        kept = {k: v for k, v in payload.items() if k in HEALTH_KEYS}
+        if "@" in json.dumps(kept):
+            raise Rejected("node_health may not contain an email address")
+        return kept
     if kind == "probe":
         if set(payload) - {"n", "run", "at"}:
             raise Rejected("probe carries only n, run and at")
@@ -201,6 +210,26 @@ class Inbox:
                                "distinct_ids": ids, "rejected": rej or 0,
                                "exactly_once_in_order": rows == ids == committed and lo == 1 and hi == committed}
         return out
+
+    def fleet(self, school_id: Optional[str] = None, now: Optional[float] = None) -> list[dict]:
+        """The latest health record of each school node (NEXA-M5-008), newest first."""
+        from .health import summarise
+        now = now or time.time()
+        where, args = ("AND school_id=?", [school_id]) if school_id else ("", [])
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT i.node, i.school_id, i.payload, i.received_at FROM inbox i JOIN ("
+                " SELECT node, MAX(received_at) r FROM inbox WHERE kind='node_health' AND status='committed' "
+                f" {where} GROUP BY node) m ON i.node=m.node AND i.received_at=m.r "
+                f"WHERE i.kind='node_health' AND i.status='committed' {where.replace('school_id', 'i.school_id')}",
+                args + args).fetchall()
+        out = []
+        for node, school, payload, received in rows:
+            h = json.loads(payload)
+            row = summarise(h, now - received)
+            row.update({"node_id": node, "school": school or row.get("school"), "received_at": received, "health": h})
+            out.append(row)
+        return sorted(out, key=lambda r: ({"offline": 0, "stale": 1, "attention": 2, "ok": 3}[r["state"]], r["school"] or ""))
 
     def records(self, node: str, epoch: str, stream: str) -> list[dict]:
         with self._db() as db:

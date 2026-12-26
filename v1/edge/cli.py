@@ -142,6 +142,39 @@ def _status(a) -> int:
     return 0
 
 
+def _health(a) -> int:
+    """On a school node: the health record it sends to core (NEXA-M5-008)."""
+    from . import web
+    h = web.node_health()
+    if a.send:
+        web.edge_outbox_store().enqueue("health", "node_health", h)
+        print("queued for core (stream 'health')")
+    print(json.dumps(h, indent=1))
+    return 0
+
+
+def _fleet(a) -> int:
+    """On core NEXA: every school node's latest health and versions (NEXA-M5-008)."""
+    from . import web
+    rows = web.core_inbox().fleet(a.school or None)
+    if a.json:
+        print(json.dumps(rows if a.details else [{k: v for k, v in r.items() if k != "health"} for r in rows], indent=1))
+        return 0
+    if not rows:
+        print("no health reports yet")
+        return 0
+
+    def age(s):
+        return f"{s // 60}m" if s < 3600 else f"{s // 3600}h" if s < 172800 else f"{s // 86400}d"
+    print(f"{'STATE':9} {'SCHOOL':10} {'NODE':14} {'LAST':5} {'CODE':10} {'CHAT':12} {'PKG':4} {'DISK':6} {'BACKLOG':7} PROBLEMS")
+    for r in rows:
+        print(f"{r['state']:9} {str(r['school'] or '?'):10} {str(r['node'] or '?')[:14]:14} {age(r['age_s']):5} "
+              f"{str(r['code'] or '?')[:10]:10} {str(r['chat'] or '?'):12} {('v' + str(r['package'])) if r['package'] else '-':4} "
+              f"{(str(r['disk_free_gb']) + 'G') if r['disk_free_gb'] is not None else '?':6} {str(r['outbox_pending'] or 0):7} "
+              f"{'; '.join(r['problems']) or '-'}")
+    return 0
+
+
 async def _outbox(a) -> int:
     from . import web
     if a.action == "inbox":                       # on core NEXA: what each school has delivered
@@ -245,7 +278,17 @@ def main() -> int:
     o.add_argument("--run", default="", help="enqueue-probe: run label")
     o.add_argument("--json", action="store_true")
     o.add_argument("--epoch", help="inbox (on core): check one school server's epoch, stream by stream")
+    hp = sub.add_parser("health", help="this node's health record, as sent to core (NEXA-M5-008)")
+    hp.add_argument("--send", action="store_true", help="also queue it for core now")
+    fp = sub.add_parser("fleet", help="on core: every school node's health and versions (NEXA-M5-008)")
+    fp.add_argument("--school", default="")
+    fp.add_argument("--json", action="store_true")
+    fp.add_argument("--details", action="store_true", help="with --json: include the full health records")
     a = ap.parse_args()
+    if a.cmd == "health":
+        return _health(a)
+    if a.cmd == "fleet":
+        return _fleet(a)
     if a.cmd == "outbox":
         return asyncio.run(_outbox(a))
     if a.cmd == "identity":
