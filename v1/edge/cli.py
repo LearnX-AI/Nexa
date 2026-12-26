@@ -142,6 +142,16 @@ def _status(a) -> int:
     return 0
 
 
+def _headline(detail) -> str:
+    """The most telling line of a result: a 'healthy'/'rolled back'/RESULT line if there is one, else the last."""
+    lines = [ln.strip() for ln in str(detail or "").splitlines() if ln.strip()]
+    for key in ("rolled back", "services healthy", "RESULT", "FAIL", "ERROR", "WARNING"):
+        hit = [ln for ln in lines if key in ln]
+        if hit:
+            return hit[-1][:90]
+    return (lines[-1] if lines else "")[:90]
+
+
 def _admin(a) -> int:
     """On core NEXA: issue, list and follow signed operator commands (NEXA-M5-008)."""
     from ..knowledge import config
@@ -178,7 +188,7 @@ def _admin(a) -> int:
     rows = web.core_inbox().admin_results(a.school or None, limit=a.limit)
     for r in rows:
         print(f"  {r.get('at')} {str(r.get('school')):10} {str(r.get('node')):14} {str(r.get('id'))[:12]} "
-              f"{str(r.get('action')):18} {str(r.get('status')):8} {str(r.get('detail') or '').splitlines()[0][:70] if r.get('detail') else ''}")
+              f"{str(r.get('action')):18} {str(r.get('status')):8} {_headline(r.get('detail'))}")
     if not rows:
         print("no results yet")
     return 0
