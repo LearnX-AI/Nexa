@@ -142,6 +142,58 @@ def _status(a) -> int:
     return 0
 
 
+def _admin(a) -> int:
+    """On core NEXA: issue, list and follow signed operator commands (NEXA-M5-008)."""
+    from ..knowledge import config
+    from . import web
+    from .admin import ACTIONS, make_command, sign_command
+    base = os.path.join(config.EDGE_PACKAGE_DIR, "admin")
+    if a.action == "actions":
+        for n, (disruptive, args) in ACTIONS.items():
+            print(f"  {n:20} {'disruptive (maintenance window)' if disruptive else 'safe':34} args: {', '.join(sorted(args)) or '-'}")
+        return 0
+    if a.action == "issue":
+        if not (a.school and a.do and a.key):
+            print("issue needs --school, --do and --key (the operator's SSH private key)")
+            return 2
+        args = dict(kv.split("=", 1) for kv in (a.arg or []))
+        cmd = make_command(a.school, a.do, args, node=a.node or "*", ttl_s=int(a.ttl_hours * 3600),
+                           issued_by=a.by or os.environ.get("USER", ""), emergency=a.emergency)
+        env = sign_command(cmd, os.path.expanduser(a.key))
+        d = os.path.join(base, a.school)
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, f"{cmd['id']}.json"), "w") as fh:
+            json.dump(env, fh, indent=1)
+        print(f"issued {cmd['action']} {json.dumps(cmd['args'])} for {a.school}/{cmd['node']}: id {cmd['id']}, "
+              f"valid until {cmd['expires_at']}{' (EMERGENCY: ignores the maintenance window)' if cmd['emergency'] else ''}")
+        return 0
+    if a.action == "list":
+        for school in sorted(os.listdir(base)) if os.path.isdir(base) else []:
+            if a.school and school != a.school:
+                continue
+            for env in web.core_admin_commands(school):
+                c = env["command"]
+                print(f"  {school:10} {c['id'][:12]} {c['action']:18} {json.dumps(c['args']):30} until {c['expires_at']} by {c['issued_by']}")
+        return 0
+    rows = web.core_inbox().admin_results(a.school or None, limit=a.limit)
+    for r in rows:
+        print(f"  {r.get('at')} {str(r.get('school')):10} {str(r.get('node')):14} {str(r.get('id'))[:12]} "
+              f"{str(r.get('action')):18} {str(r.get('status')):8} {str(r.get('detail') or '').splitlines()[0][:70] if r.get('detail') else ''}")
+    if not rows:
+        print("no results yet")
+    return 0
+
+
+def _release(a) -> int:
+    """On core NEXA: build and sign a code release for school nodes (NEXA-M5-008)."""
+    from ..knowledge import config
+    from .admin import build_release
+    m = build_release(a.repo, a.commit, os.path.join(config.EDGE_PACKAGE_DIR, "releases"), os.path.expanduser(a.key))
+    print(f"release {m['release']} ({m['commit']}): {m['size'] // 1024} KB, sha256 {m['sha256'][:16]}..., signed")
+    print(f"install on a node with: edge.cli admin issue --school <school> --do update_code --arg release={m['release']} --key {a.key}")
+    return 0
+
+
 def _health(a) -> int:
     """On a school node: the health record it sends to core (NEXA-M5-008)."""
     from . import web
@@ -278,6 +330,21 @@ def main() -> int:
     o.add_argument("--run", default="", help="enqueue-probe: run label")
     o.add_argument("--json", action="store_true")
     o.add_argument("--epoch", help="inbox (on core): check one school server's epoch, stream by stream")
+    ad = sub.add_parser("admin", help="on core: signed operator commands for school nodes (NEXA-M5-008)")
+    ad.add_argument("action", choices=["actions", "issue", "list", "results"])
+    ad.add_argument("--school", default="")
+    ad.add_argument("--node", default="*", help="issue: one node's host name (default: every node of the school)")
+    ad.add_argument("--do", default="", help="issue: the action (see 'admin actions')")
+    ad.add_argument("--arg", action="append", help="issue: an action argument, name=value")
+    ad.add_argument("--key", default="", help="issue: the operator's SSH private key")
+    ad.add_argument("--by", default="", help="issue: who is issuing it (default: $USER)")
+    ad.add_argument("--ttl-hours", type=float, default=24.0)
+    ad.add_argument("--emergency", action="store_true", help="issue: run outside the maintenance window")
+    ad.add_argument("--limit", type=int, default=30)
+    rl = sub.add_parser("release", help="on core: build and sign a code release (NEXA-M5-008)")
+    rl.add_argument("--commit", required=True, help="git commit or ref, e.g. origin/main")
+    rl.add_argument("--repo", default=".")
+    rl.add_argument("--key", required=True, help="the operator's SSH private key")
     hp = sub.add_parser("health", help="this node's health record, as sent to core (NEXA-M5-008)")
     hp.add_argument("--send", action="store_true", help="also queue it for core now")
     fp = sub.add_parser("fleet", help="on core: every school node's health and versions (NEXA-M5-008)")
@@ -287,6 +354,10 @@ def main() -> int:
     a = ap.parse_args()
     if a.cmd == "health":
         return _health(a)
+    if a.cmd == "admin":
+        return _admin(a)
+    if a.cmd == "release":
+        return _release(a)
     if a.cmd == "fleet":
         return _fleet(a)
     if a.cmd == "outbox":

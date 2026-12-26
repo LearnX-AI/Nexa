@@ -1,0 +1,10 @@
+[Unit]
+Description=NEXA: check for signed admin commands every 2 minutes (NEXA-M5-008)
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=2min
+RandomizedDelaySec=20
+
+[Install]
+WantedBy=timers.target

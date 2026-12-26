@@ -182,6 +182,8 @@ EDGE_OUTBOX = os.environ.get("NEXA_EDGE_OUTBOX", "on").lower() != "off"
 EDGE_OUTBOX_INTERVAL_S = int(os.environ.get("NEXA_EDGE_OUTBOX_INTERVAL_S", "60"))
 # NEXA-M5-008: how often a school node reports its health to core (through the outbox).
 EDGE_HEALTH_INTERVAL_S = int(os.environ.get("NEXA_EDGE_HEALTH_INTERVAL_S", "900"))
+# NEXA-M5-008: how often a node looks for signed operator commands at core.
+EDGE_ADMIN_POLL_S = int(os.environ.get("NEXA_EDGE_ADMIN_POLL_S", "120"))
 EDGE_OUTBOX_BATCH = int(os.environ.get("NEXA_EDGE_OUTBOX_BATCH", "50"))
 EDGE_OUTBOX_BATCH_KB = int(os.environ.get("NEXA_EDGE_OUTBOX_BATCH_KB", "256"))
 EDGE_OUTBOX_ITEM_MAX_KB = int(os.environ.get("NEXA_EDGE_OUTBOX_ITEM_MAX_KB", "64"))

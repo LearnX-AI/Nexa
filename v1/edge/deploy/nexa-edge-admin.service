@@ -1,0 +1,16 @@
+# NEXA-M5-008: runs operator commands that are signed by an approved operator key, on the allowlist,
+# and (when disruptive) inside the maintenance window. Root, because it installs code and restarts services;
+# it executes nothing that is not on the allowlist in v1/edge/admin.py.
+[Unit]
+Description=NEXA: school node admin agent (signed commands, NEXA-M5-008)
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/nexa-edge/edge.env
+WorkingDirectory=/opt/nexa-edge/app
+# -E -s: ignore PYTHON* variables and user site-packages; -m imports from WorkingDirectory (root-owned).
+ExecStart=/opt/nexa-edge/venv/bin/python -E -s -m v1.edge.admin run
+TimeoutStartSec=3600
+PrivateTmp=yes
+UMask=0077

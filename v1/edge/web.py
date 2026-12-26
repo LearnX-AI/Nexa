@@ -150,6 +150,25 @@ def install_core(app, require_principal) -> None:
             raise HTTPException(status_code=403, detail="Not permitted")
         return {"school_id": school, "revocations": core_revocations(school)}
 
+    @app.get("/v1/edge/admin/{school}/commands")
+    async def edge_admin_commands(school: str, principal: Principal = Depends(require_principal)):
+        """Signed operator commands waiting for a school's nodes (NEXA-M5-008). Each node checks the
+        signature itself; this endpoint only hands them out."""
+        if "edge_node" not in principal.roles or principal.school_id != school:
+            raise HTTPException(status_code=403, detail="Not permitted")
+        return {"school_id": school, "commands": core_admin_commands(school)}
+
+    @app.get("/v1/edge/releases/{release}/{part}")
+    async def edge_release(release: str, part: str, principal: Principal = Depends(require_principal)):
+        """A signed code release (NEXA-M5-008): part 'manifest' (signed) or 'bundle' (tar)."""
+        if "edge_node" not in principal.roles or not release.isalnum() or part not in ("manifest", "bundle"):
+            raise HTTPException(status_code=403 if "edge_node" not in principal.roles else 404, detail="Not found")
+        d = os.path.join(config.EDGE_PACKAGE_DIR, "releases")
+        p = os.path.join(d, f"{release}.json" if part == "manifest" else f"{release}.tar")
+        if not os.path.exists(p):
+            raise HTTPException(status_code=404, detail="no such release")
+        return FileResponse(p, media_type="application/json" if part == "manifest" else "application/x-tar")
+
     @app.get("/v1/edge/fleet")
     async def edge_fleet(school: Optional[str] = None, details: bool = False,
                          principal: Principal = Depends(require_principal)):
@@ -183,6 +202,23 @@ def core_revocations(school: str) -> list[dict]:
         with open(p) as fh:
             out += json.load(fh).get("revocations", [])
     out += core_inbox().revocations_for(school)
+    return out
+
+
+def core_admin_commands(school: str) -> list[dict]:
+    """Signed commands at core for a school that have not expired (EDGE_PACKAGE_DIR/admin/<school>/*.json)."""
+    from .admin import parse_iso
+    d = os.path.join(config.EDGE_PACKAGE_DIR, "admin", school)
+    out = []
+    for n in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+        if not n.endswith(".json"):
+            continue
+        try:
+            env = json.load(open(os.path.join(d, n)))
+            if parse_iso(env["command"]["expires_at"]) > time.time():
+                out.append(env)
+        except (OSError, ValueError, KeyError):
+            continue
     return out
 
 
@@ -531,6 +567,76 @@ async def outbox_cycle(transport=None, revocations_get=None) -> Optional[dict]:
     return {"link": "up" if Link.up else "down", **r.__dict__}
 
 
+async def admin_cycle(get=None) -> dict:
+    """Node (NEXA-M5-008): fetch signed commands and any release they need into EDGE_HOME/admin, for
+    the root agent; send the agent's results to core through the outbox. Never runs a command itself."""
+    import httpx
+    from .admin import ACTIONS
+    adm = os.path.join(config.EDGE_HOME, "admin")
+    out = {"fetched": 0, "results": 0}
+    for d in ("inbox", "results", "releases", "fetched"):
+        os.makedirs(os.path.join(adm, d), exist_ok=True)
+    # results first: they go out even while core cannot be reached (the outbox keeps them)
+    for n in sorted(os.listdir(os.path.join(adm, "results"))):
+        p = os.path.join(adm, "results", n)
+        if not n.endswith(".json"):
+            continue
+        try:
+            edge_outbox_store().enqueue("admin", "admin_result", json.load(open(p)), record_id="admin-" + n[:-5])
+            os.remove(p)
+            out["results"] += 1
+        except (OSError, ValueError):
+            continue
+    if not (config.EDGE_CORE_URL and config.EDGE_CORE_TOKEN):
+        return out
+    base = config.EDGE_CORE_URL.rstrip("/")
+    hdr = {"Authorization": f"Bearer {config.EDGE_CORE_TOKEN}"}
+
+    async def fetch(url, binary=False):
+        if get:
+            return await get(url)
+        async with httpx.AsyncClient(timeout=600) as c:
+            r = await c.get(url, headers=hdr)
+            return r.status_code, (r.content if binary else (r.json() if r.status_code == 200 else None))
+    try:
+        status, body = await fetch(f"{base}/v1/edge/admin/{config.EDGE_SCHOOL_ID}/commands")
+    except Exception:  # noqa: BLE001
+        return out
+    if status != 200 or not isinstance(body, dict):
+        return out
+    for env in body.get("commands", [])[:50]:
+        cmd = env.get("command") if isinstance(env, dict) else None
+        cid = str((cmd or {}).get("id") or "")
+        if not cid.isalnum() or (cmd or {}).get("action") not in ACTIONS:
+            continue
+        marker = os.path.join(adm, "fetched", cid)
+        if os.path.exists(marker):
+            continue                                   # handed to the agent before (it keeps its own ledger too)
+        if cmd["action"] == "update_code":
+            rel = str((cmd.get("args") or {}).get("release") or "")
+            if rel.isalnum():
+                for part, ext, binary in (("manifest", "json", False), ("bundle", "tar", True)):
+                    dest = os.path.join(adm, "releases", f"{rel}.{ext}")
+                    if os.path.exists(dest):
+                        continue
+                    try:
+                        st, data = await fetch(f"{base}/v1/edge/releases/{rel}/{part}", binary=binary)
+                    except Exception:  # noqa: BLE001
+                        st, data = 0, None
+                    if st != 200 or data is None:
+                        break
+                    with open(dest + ".part", "wb" if binary else "w") as fh:
+                        fh.write(data) if binary else json.dump(data, fh)
+                    os.replace(dest + ".part", dest)
+        p = os.path.join(adm, "inbox", f"{cid}.json")
+        with open(p + ".part", "w") as fh:
+            json.dump(env, fh)
+        os.replace(p + ".part", p)
+        open(marker, "w").close()
+        out["fetched"] += 1
+    return out
+
+
 def node_health() -> dict:
     """This node's health and version state (NEXA-M5-008): states, versions and counts only."""
     from .health import collect
@@ -565,9 +671,15 @@ async def _sync_forever() -> None:
     import asyncio
 
     from .sync import SyncError, pull
-    last_pull, last_prune, last_health = 0.0, 0.0, 0.0
+    last_pull, last_prune, last_health, last_admin = 0.0, 0.0, 0.0, 0.0
     while True:
         now = time.time()
+        if config.EDGE_OUTBOX and now - last_admin >= config.EDGE_ADMIN_POLL_S:
+            last_admin = now
+            try:
+                await admin_cycle()
+            except Exception:  # noqa: BLE001 - never let the loop die
+                pass
         if config.EDGE_OUTBOX and now - last_health >= config.EDGE_HEALTH_INTERVAL_S:
             last_health = now
             await asyncio.to_thread(enqueue_health)
