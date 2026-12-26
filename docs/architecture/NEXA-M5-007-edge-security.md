@@ -138,7 +138,7 @@ M1-006 is the approved mechanism; this section applies it to the school node.
 | F-07 | Node disk not encrypted | High | **tracked**: LUKS for data volumes on the next build; a running Jetson cannot be encrypted in place. Until then: physical security (H11), and revocation and rotation (section 7) | NEXA operations |
 | F-08 | Jetson secure boot (fuse-based, irreversible) not enabled | Medium | **tracked**: decide with the hardware supplier before scaling beyond the pilot | Programme owner |
 | F-09 | School LMS backups to Dropbox unencrypted, including the LMS's copy of the assertion key (M5-006 E8) | High | **tracked**: rclone crypt, owner decision pending | EduNeX operations |
-| F-10 | 521 Ubuntu security updates pending; automatic security updates off | Critical | automatic security updates **on** (26 Dec); the backlog is **tracked** for a maintenance window (step 3) | NEXA operations |
+| F-10 | 521 Ubuntu security updates pending; automatic security updates off | Critical | **fixed** at Hutjena (26 Dec): 539 security updates installed (L4T held), rebooted, automatic updates scheduled | NEXA operations |
 | F-11 | SSH: root login allowed with a key, password login on, X11 on, any account may log in | High | **fixed** at Hutjena (26 Dec): no root login, no X11, 3 tries, `AllowUsers nvidia`. Passwords stay on until each admin has a key (F-12) | NEXA operations |
 | F-12 | No SSH keys on the node: every admin login uses a password | Medium | **tracked**: install the admins' keys, then `KEYS_ONLY=yes harden.sh basics --apply` | NEXA operations |
 | F-13 | Journal in memory only: logs lost on reboot | Medium | **fixed** at Hutjena (26 Dec) | NEXA operations |
@@ -147,7 +147,7 @@ M1-006 is the approved mechanism; this section applies it to the school node.
 | F-16 | `/etc`, `/etc/init.d`, `/usr`, `/usr/sbin`, `/usr/lib`, `/usr/local`, `mount.nfs` and all 1,527 kernel-module files belonged to `nvidia` and were group-writable, from the Jetson image: `nvidia` (and every service running as it) could replace system programs or load kernel code without sudo | Critical | **fixed** at Hutjena (26 Dec): ownership back to root, write removed. New audit checks H2.5 and H2.6 catch it on every node | NEXA operations |
 | F-17 | The supplier's setup kit `/opt/twsetup` (run as root by the one-time `twInit` service, when a factory file is present) was owned by `nvidia` | Medium | **fixed** at Hutjena (26 Dec): root-owned, `twInit` disabled. `twsetup` (USB/OTG switch) kept | NEXA operations |
 | F-18 | DGX: `~/.ssh/authorized_keys` group-writable | Low | open: `chmod 600` | NEXA operations |
-| F-21 | Automatic updates were configured, but the daily apt timers were off in the Jetson image, so they would never run; the audit passed H1.3 on the setting alone | High | **fixed** in code: `harden.sh basics` enables the timers, and H1.3 fails without them. At Hutjena: timers enabled by hand (26 Dec) | NEXA operations |
+| F-21 | Automatic updates were configured, but the daily apt timers were off in the Jetson image, so they would never run; the audit passed H1.3 on the setting alone | High | **fixed**: `harden.sh basics` enables the timers, and H1.3 fails without them. At Hutjena the timers are enabled (26 Dec) | NEXA operations |
 | F-19 | `/boot` (kernel, device tree, `extlinux.conf`) belonged to `nvidia`, from the Jetson image: `nvidia` could change what the node boots | Critical | **fixed** at Hutjena (26 Dec): root-owned. H2.5 now checks inside `/boot` | NEXA operations |
 | F-20 | The core rejected the node's identity events (`unknown kind 'identity_event'`): the core's knowledge service was still the M5-004 version | Medium | **fixed** (26 Dec): core at `d8f439f`; 9 events requeued and acknowledged | NEXA operations |
 
@@ -177,8 +177,8 @@ party, found opened) is treated as compromised: recover it by steps 1–5, don't
 ## 8. Audit results: Hutjena, 26 Dec 2026 (before hardening)
 
 Jetson Orin NX, Ubuntu 22.04.5, kernel 5.15.148-tegra. `security_audit.sh`: **6 FAIL, 14 WARN**. After steps 1–2
-and the F-16/F-17 fixes the same day: **4 FAIL, 5 WARN**. The remaining FAILs are H1.2 (update backlog) and H2.4 ×3
-(fixed by part 2). The firewall was tested by a new SSH login and a chat answer before it was confirmed.
+and the F-16/F-17 fixes the same day: **4 FAIL, 5 WARN**; after part 2, the update backlog and a reboot: **0 FAIL**. (In between, the remaining FAILs were H1.2, the update backlog, and H2.4 ×3
+(fixed by part 2).) The firewall was tested by a new SSH login and a chat answer before it was confirmed.
 
 | Area | Result |
 |---|---|
