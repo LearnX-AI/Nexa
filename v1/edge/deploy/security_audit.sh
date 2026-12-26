@@ -64,13 +64,15 @@ for d in /etc /etc/init.d /etc/systemd/system /usr /usr/bin /usr/sbin /usr/lib /
 done
 km=$(find /usr/lib/modules /lib/modules -xdev ! -user root 2>/dev/null | wc -l)
 [ "$km" -gt 0 ] && bad="$bad kernel-modules($km not root)"
+kb=$(find /boot -xdev ! -user root 2>/dev/null | wc -l)
+[ "$kb" -gt 0 ] && bad="$bad boot-files($kb not root: kernel and boot settings)"
 [ -n "$bad" ] && r FAIL H2.5 "system folders not owned by root or writable by others:$bad" || r PASS H2.5 "system folders and kernel modules belong to root"
-# H2.6: a service that starts as root must not run a file (or a file in a folder) another account can change.
+# H2.6: a service that starts as root must not run a program that another account can change. Only the program
+# itself (symbolic links followed: /bin, /sbin and /usr/bin/python3 are links) and its folder are checked.
 for u in $(systemctl list-unit-files --type=service --state=enabled --no-legend 2>/dev/null | awk '{print $1}'); do
   [ -z "$(systemctl show -p User --value "$u" 2>/dev/null)" ] || continue
-  ex=$(systemctl show -p ExecStart --value "$u" 2>/dev/null | sed -n 's/.*path=\([^ ;]*\).*argv\[\]=\([^;]*\);.*/\1 \2/p' | head -1)
-  for f in $ex; do
-    case "$f" in /*) ;; *) continue;; esac
+  for f in $(systemctl show -p ExecStart --value "$u" 2>/dev/null | sed -n 's/.*path=\([^ ;]*\).*/\1/p' | sort -u); do
+    f=$(readlink -f "$f" 2>/dev/null) || continue
     [ -e "$f" ] || continue
     for x in "$f" "$(dirname "$f")"; do
       o=$(stat -c '%U' "$x"); m=$(stat -c '%a' "$x")

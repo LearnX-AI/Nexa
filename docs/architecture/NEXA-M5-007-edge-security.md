@@ -146,6 +146,8 @@ M1-006 is the approved mechanism; this section applies it to the school node.
 | F-16 | `/etc`, `/etc/init.d`, `/usr`, `/usr/sbin`, `/usr/lib`, `/usr/local`, `mount.nfs` and all 1,527 kernel-module files belonged to `nvidia` and were group-writable, from the Jetson image: `nvidia` (and every service running as it) could replace system programs or load kernel code without sudo | Critical | **fixed** at Hutjena (26 Dec): ownership back to root, write removed. New audit checks H2.5 and H2.6 catch it on every node | NEXA operations |
 | F-17 | The supplier's setup kit `/opt/twsetup` (run as root by the one-time `twInit` service, when a factory file is present) was owned by `nvidia` | Medium | **fixed** at Hutjena (26 Dec): root-owned, `twInit` disabled. `twsetup` (USB/OTG switch) kept | NEXA operations |
 | F-18 | DGX: `~/.ssh/authorized_keys` group-writable | Low | open: `chmod 600` | NEXA operations |
+| F-19 | `/boot` (kernel, device tree, `extlinux.conf`) belonged to `nvidia`, from the Jetson image: `nvidia` could change what the node boots | Critical | **fixed** at Hutjena (26 Dec): root-owned. H2.5 now checks inside `/boot` | NEXA operations |
+| F-20 | The core rejected the node's identity events (`unknown kind 'identity_event'`): the core's knowledge service was still the M5-004 version | Medium | open: deploy current `main` to the core (eval gate), then `edge.cli outbox requeue` on the node | NEXA operations |
 
 
 
