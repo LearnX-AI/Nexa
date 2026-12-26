@@ -213,3 +213,10 @@ def test_pinned_models_and_settings_are_in_the_repo():
     assert "OLLAMA_NUM_PARALLEL=2" in conf and "PATH=" not in conf
     unit = (DEPLOY / "nexa-v0.service").read_text()
     assert "User=nexa" in unit and "EnvironmentFile=/etc/nexa-v0/v0.env" in unit
+
+
+def test_chat_packages_are_locked():
+    lock = [ln for ln in (DEPLOY / "v0-requirements.lock").read_text().splitlines() if ln and not ln.startswith("#")]
+    assert len(lock) > 100 and all("==" in ln for ln in lock)
+    names = {ln.split("==")[0].lower() for ln in lock}
+    assert {"fastapi", "uvicorn", "chromadb", "langchain-ollama", "mysql-connector-python"} <= names

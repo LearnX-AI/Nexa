@@ -159,8 +159,7 @@ v0)
   for f in main.py index.html requirements.txt nexa_mysql_setup.sql; do install -o nexa -g nexa -m 644 "$SRC/$f" "$V0/$f"; done
   for f in "$SRC"/*.pdf; do install -o nexa -g nexa -m 644 "$f" "$V0/"; done          # national curriculum PDFs
   [ -x "$V0/venv/bin/python" ] || sudo -u nexa python3 -m venv "$V0/venv"
-  sudo -u nexa "$V0/venv/bin/pip" install -q --require-hashes -r "$HERE/v0-requirements.lock" 2>/dev/null \
-    || sudo -u nexa "$V0/venv/bin/pip" install -q -r "$HERE/v0-requirements.lock"
+  sudo -u nexa "$V0/venv/bin/pip" install -q --no-deps -r "$HERE/v0-requirements.lock"   # exactly the locked set
   install -d -m 750 -o root -g nexa /etc/nexa-v0
   if [ ! -f "$V0_ENV" ]; then
     install -m 640 -o root -g nexa /dev/null "$V0_ENV"
