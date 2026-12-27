@@ -41,7 +41,7 @@ flows E11 and C7 added), M5-007 (hardening, audit) and M5-008 (signed admin, rel
 | School identity key | `v0.env`, `edge.env` | **The school's Moodle** (`local_nexa_integration/assertion_key`) | `rebuild.sh key` (read over SSH, never shown) |
 | Chat curriculum index (Chroma) | `~nexa/Nexa/chroma_store` | Built from the PDFs + package lessons | First start of v0, then `rebuild.sh lessons` |
 | **Learner chat history** | MariaDB `nexa_ai` | **Not backed up off the node** (M5-006 L1: transcripts stay local) | Lost with the disk; see RPO |
-| Tunnel key | `/etc/nexa-edge/tunnel/id_ed25519` | Not backed up: a new key is made | `rebuild.sh tunnel` (public key only is sent) |
+| Tunnel key | `/etc/nexa-edge/tunnel/id_tunnel` | Not backed up: a new key is made | `rebuild.sh tunnel` (public key only is sent) |
 | Operator signers, admin windows | `/etc/nexa-edge/admin_signers`, `admin.json` | Repo / node profile | `install.sh` |
 
 ## 2. Configuration backup: the node profile
@@ -215,4 +215,5 @@ Read-only. Each line is PASS or FAIL; the last line is `RESULT known-good` (exit
 | O1 | Chat history has no backup at all, so a damaged database loses it. Option: a nightly local `mysqldump` kept on the node for 7 days (protects against corruption, not disk loss; it is another copy of learner transcripts, so it needs the M5-006 retention owner's approval) | Data owner |
 | O2 | Live drill: rebuild Hutjena's configuration on a spare (or the same node after a backup of its learner data) and record the RTO | NEXA operations |
 | O3 | A spare Jetson per region, prepared to step 5 `ollama`, would cut the RTO to about 1 h | Programme owner |
+| O5 | Hutjena's chat ran `main.py` from 84d2c81 (21 Dec), without the M5-007 fixes F-05 (unguessable PDF names) and F-06 (ingest fails closed): found by comparing with the repo on 26 Dec. Update it to `main`; the profile's chat hash now shows such drift | NEXA operations |
 | O4 | Pomnsoe and Sogeri: deploy M5-009 and confirm their profiles arrive at core | NEXA operations |
