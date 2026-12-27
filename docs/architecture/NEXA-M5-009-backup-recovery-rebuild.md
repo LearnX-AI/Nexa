@@ -1,6 +1,8 @@
 # NEXA-M5-009: Backup, recovery and edge node rebuild
 
-Status: **built; awaiting the live drill at Hutjena** (section 9).
+Status: **built and verified at Hutjena** (restore validation `RESULT known-good`; configuration backup at core),
+26–28 Dec 2026. Evidence: `evidence/m5-009-recovery-hutjena-20261228.md`. The full rebuild drill on spare
+hardware is open item O2.
 
 Acceptance: *a documented rebuild process can restore a replacement node to a known-good state without
 relying on undocumented local knowledge or copying secrets insecurely.*
