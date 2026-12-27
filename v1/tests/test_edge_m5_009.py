@@ -214,9 +214,9 @@ def test_rebuild_script_never_shows_or_copies_a_secret():
         assert f"\n{s})" in src, s
     # secrets are read without echo and never printed
     assert 'read -rsp "enrolment code: " CODE' in src and "read -rsp" in src.split("key)")[1]
-    for leak in ('echo "$CODE', 'echo "$K', 'echo "$PW', "echo $K", "cat \"$TUN/id_ed25519\"", "scp ", "rsync "):
+    for leak in ('echo "$CODE', 'echo "$K', 'echo "$PW', "echo $K", "cat \"$TUN/id_tunnel\"", "scp ", "rsync "):
         assert leak not in src, leak
-    assert 'cat "$TUN/id_ed25519.pub"' in src                       # only the public key is shown
+    assert 'cat "$TUN/id_tunnel.pub"' in src                       # only the public key is shown
     assert "permitopen=" in src and "restrict," in src               # and its use is limited at the far end
     # the chat's own secrets are made on the node
     assert "NEXA_DB_PASSWORD \"$(rand_hex" in src and "NEXA_INGEST_TOKEN \"$(rand_hex" in src
@@ -259,3 +259,10 @@ def test_profile_reads_models_from_ollamas_api_and_firewall_from_ufw(tmp_path):
     assert p["firewall"]["settings_from"] == "ufw rules" and not profile.contains_secret(p)
     m = json.loads((DEPLOY / "models.json").read_text())        # the digests match the approved list's form
     assert {x["digest"] for x in m["models"]} >= {x["digest"] for x in p["models"]}
+
+
+def test_chat_packages_are_locked():
+    lock = [ln for ln in (DEPLOY / "v0-requirements.lock").read_text().splitlines() if ln and not ln.startswith("#")]
+    assert len(lock) > 100 and all("==" in ln for ln in lock)
+    names = {ln.split("==")[0].lower() for ln in lock}
+    assert {"fastapi", "uvicorn", "chromadb", "langchain-ollama", "mysql-connector-python"} <= names

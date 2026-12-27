@@ -103,14 +103,14 @@ enrol)
 
 tunnel)
   install -d -m 750 -o root -g nexa-edge "$TUN"
-  if [ ! -f "$TUN/id_ed25519" ]; then
-    ssh-keygen -q -t ed25519 -N '' -C "nexa-tunnel@$SCHOOL-$(hostname)" -f "$TUN/id_ed25519"
+  if [ ! -f "$TUN/id_tunnel" ]; then
+    ssh-keygen -q -t ed25519 -N '' -C "nexa-tunnel@$SCHOOL-$(hostname)" -f "$TUN/id_tunnel"
   fi
-  chown nexa-edge:nexa-edge "$TUN/id_ed25519"; chmod 600 "$TUN/id_ed25519"
+  chown nexa-edge:nexa-edge "$TUN/id_tunnel"; chmod 600 "$TUN/id_tunnel"
   JUMP=$(pf '.tunnel["nexa-jump"].hostname'); JUSER=$(pf '.tunnel["nexa-jump"].user')
   CORE=$(pf '.tunnel["nexa-core"].hostname'); CUSER=$(pf '.tunnel["nexa-core"].user')
   JUMP=${JUMP:-${NEXA_JUMP_HOST:?give --profile or NEXA_JUMP_HOST}}; JUSER=${JUSER:-${NEXA_JUMP_USER:-ubuntu}}
-  CORE=${CORE:-${NEXA_CORE_HOST:?give --profile or NEXA_CORE_HOST}}; CUSER=${CUSER:-${NEXA_CORE_USER:-nexa-tunnel}}
+  CORE=${CORE:-${NEXA_CORE_HOST:?give --profile or NEXA_CORE_HOST}}; CUSER=${CUSER:-${NEXA_CORE_USER:-admin}}
   cat > "$TUN/ssh_config" <<EOF
 Host nexa-jump
   HostName $JUMP
@@ -120,7 +120,7 @@ Host nexa-core
   User $CUSER
   ProxyJump nexa-jump
 Host *
-  IdentityFile $TUN/id_ed25519
+  IdentityFile $TUN/id_tunnel
   IdentitiesOnly yes
   UserKnownHostsFile $TUN/known_hosts
   StrictHostKeyChecking yes
@@ -140,12 +140,14 @@ EOF
   fi
   echo
   echo "== add this PUBLIC key (one line each; nothing secret leaves this node)"
-  PUB=$(cat "$TUN/id_ed25519.pub")
+  PUB=$(cat "$TUN/id_tunnel.pub")
   echo "jump host ($JUSER@$JUMP) ~/.ssh/authorized_keys:"
   echo "  restrict,port-forwarding,permitopen=\"$CORE:22\" $PUB"
   echo "core ($CUSER@$CORE) ~/.ssh/authorized_keys:"
   echo "  restrict,port-forwarding,permitopen=\"127.0.0.1:8103\" $PUB"
-  echo "and REMOVE the old node's line for $SCHOOL from both. Then: systemctl enable --now nexa-core-tunnel"
+  install -m 644 "$HERE/nexa-core-tunnel.service" /etc/systemd/system/nexa-core-tunnel.service
+  systemctl daemon-reload
+  echo "and REMOVE the old node's line for $SCHOOL from both (if any). Then: systemctl enable --now nexa-core-tunnel"
   echo "tunnel done";;
 
 package)
@@ -159,12 +161,13 @@ v0)
   for f in main.py index.html requirements.txt nexa_mysql_setup.sql; do install -o nexa -g nexa -m 644 "$SRC/$f" "$V0/$f"; done
   for f in "$SRC"/*.pdf; do install -o nexa -g nexa -m 644 "$f" "$V0/"; done          # national curriculum PDFs
   [ -x "$V0/venv/bin/python" ] || sudo -u nexa python3 -m venv "$V0/venv"
-  sudo -u nexa "$V0/venv/bin/pip" install -q --require-hashes -r "$HERE/v0-requirements.lock" 2>/dev/null \
-    || sudo -u nexa "$V0/venv/bin/pip" install -q -r "$HERE/v0-requirements.lock"
+  sudo -u nexa "$V0/venv/bin/pip" install -q --no-deps -r "$HERE/v0-requirements.lock"   # exactly the locked set
   install -d -m 750 -o root -g nexa /etc/nexa-v0
   if [ ! -f "$V0_ENV" ]; then
     install -m 640 -o root -g nexa /dev/null "$V0_ENV"
-    printf 'NEXA_DB_HOST=localhost\nNEXA_IMAGES=off\nNEXA_IDENTITY_MODE=assertion\nNEXA_SCHOOL_ID=%s\nNEXA_REVOCATIONS_FILE=/var/lib/nexa-edge/identity/revocations.json\n' "$SCHOOL" > "$V0_ENV"
+    # A school whose Moodle does not sign sign-ins yet starts in legacy mode (NEXA_IDENTITY_MODE=legacy) and is
+    # switched to assertion once it does (M5-005 section 10).
+    printf 'NEXA_DB_HOST=127.0.0.1\nNEXA_IMAGES=off\nNEXA_IDENTITY_MODE=%s\nNEXA_SCHOOL_ID=%s\nNEXA_REVOCATIONS_FILE=/var/lib/nexa-edge/identity/revocations.json\n' "${NEXA_IDENTITY_MODE:-assertion}" "$SCHOOL" > "$V0_ENV"
   fi
   # Settings from the profile (non-secret values only; the profile has no secrets).
   if [ -n "$PROFILE" ]; then
@@ -186,7 +189,8 @@ SQL
   mysql nexa_ai < "$V0/nexa_mysql_setup.sql"
   install -m 644 "$HERE/nexa-v0.service" /etc/systemd/system/nexa.service
   systemctl daemon-reload; systemctl enable nexa
-  grep -q '^NEXA_ASSERTION_KEY=.' "$V0_ENV" && systemctl restart nexa || echo "next: the key step, then the chat starts"
+  if grep -Eq '^(NEXA_ASSERTION_KEY=.|NEXA_IDENTITY_MODE=legacy)' "$V0_ENV"; then systemctl restart nexa
+  else echo "next: the key step, then the chat starts"; fi
   echo "v0 done (the chat builds its curriculum index from the PDFs on first start: allow ~20 min)";;
 
 key)
@@ -214,6 +218,10 @@ lessons)
   echo "lessons done";;
 
 harden)
+  # harden.sh's built-in defaults are Hutjena's addresses: a school without a profile must give its own.
+  if [ -z "$PROFILE" ] && { [ -z "${ADMIN_SOURCES:-}" ] || [ -z "${CHAT_SOURCES:-}" ] || [ -z "${LMS_SOURCES:-}" ]; }; then
+    echo "no profile: set ADMIN_SOURCES, CHAT_SOURCES and LMS_SOURCES for this school (runbook section 5)"; exit 1
+  fi
   if [ -n "$PROFILE" ]; then
     while IFS=$'\t' read -r k v; do export "$k=$v"; done < <(jq -r '.firewall.settings // {} | to_entries[] | "\(.key)\t\(.value)"' "$PROFILE")
   fi
