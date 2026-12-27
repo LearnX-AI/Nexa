@@ -133,7 +133,7 @@ EOF
     ssh-keyscan -t ed25519 "$JUMP" 2>/dev/null > "$TUN/known_hosts.new" || true
     echo "Host keys found (compare with runbook section 5 or the profile before trusting them):"
     ssh-keygen -lf "$TUN/known_hosts.new" || true
-    [ -n "$PROFILE" ] && echo "profile: $(jq -c .tunnel.host_key_fingerprints "$PROFILE")"
+    [ -n "$PROFILE" ] && echo "profile: $(jq -c .tunnel.trusted_hosts "$PROFILE")"
     echo "The core host key is read through the jump host: add it with"
     echo "  ssh -J $JUSER@$JUMP -o UserKnownHostsFile=$TUN/known_hosts.new $CUSER@$CORE true   (answer yes only if the fingerprint matches)"
     echo "then: mv $TUN/known_hosts.new $TUN/known_hosts && chmod 644 $TUN/known_hosts"

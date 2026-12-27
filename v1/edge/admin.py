@@ -26,6 +26,7 @@ import datetime as dt
 import hashlib
 import json
 import os
+import sys
 import shutil
 import socket
 import subprocess
@@ -491,8 +492,8 @@ class Agent:
         for step in (self.node_state, self.profile):
             try:
                 step()
-            except Exception:  # noqa: BLE001 - state and profile are best effort
-                pass
+            except Exception as exc:  # noqa: BLE001 - state and profile are best effort, but never silently
+                print(f"nexa-edge-admin: {step.__name__} failed: {type(exc).__name__}: {exc}", file=sys.stderr)
         return out
 
 
