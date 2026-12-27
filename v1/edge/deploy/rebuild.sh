@@ -189,7 +189,7 @@ SQL
   mysql nexa_ai < "$V0/nexa_mysql_setup.sql"
   install -m 644 "$HERE/nexa-v0.service" /etc/systemd/system/nexa.service
   systemctl daemon-reload; systemctl enable nexa
-  if grep -q '^NEXA_ASSERTION_KEY=.' "$V0_ENV" || grep -q '^NEXA_IDENTITY_MODE=legacy' "$V0_ENV"; then systemctl restart nexa
+  if grep -Eq '^(NEXA_ASSERTION_KEY=.|NEXA_IDENTITY_MODE=legacy)' "$V0_ENV"; then systemctl restart nexa
   else echo "next: the key step, then the chat starts"; fi
   echo "v0 done (the chat builds its curriculum index from the PDFs on first start: allow ~20 min)";;
 
