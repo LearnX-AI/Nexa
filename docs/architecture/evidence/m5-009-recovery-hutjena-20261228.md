@@ -41,7 +41,7 @@ The first run reported `FAIL package: manifest.sig missing`: the check looked fo
 never keeps (the signature is checked at install). Fixed in #237 to verify every source against the manifest,
 as install does; a test now tampers with an installed package and sees it caught.
 
-## 3. Configuration backup at core (`nexa profile --school hutjena`, 28 Dec 22:53Z)
+## 3. Configuration backup at core (`nexa profile --school hutjena`, 27 Dec 22:53 UTC = 28 Dec 08:53 PNG time)
 
 Received at core with no secrets: network (manual, 10.10.50.11/24, gateway and DNS 10.10.50.1), firewall
 (active, 5 rules; settings ADMIN 10.10.50.10, CHAT 10.10.50.0/24, LMS 10.10.50.10, read back from ufw),
