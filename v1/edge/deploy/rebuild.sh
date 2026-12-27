@@ -145,7 +145,9 @@ EOF
   echo "  restrict,port-forwarding,permitopen=\"$CORE:22\" $PUB"
   echo "core ($CUSER@$CORE) ~/.ssh/authorized_keys:"
   echo "  restrict,port-forwarding,permitopen=\"127.0.0.1:8103\" $PUB"
-  echo "and REMOVE the old node's line for $SCHOOL from both. Then: systemctl enable --now nexa-core-tunnel"
+  install -m 644 "$HERE/nexa-core-tunnel.service" /etc/systemd/system/nexa-core-tunnel.service
+  systemctl daemon-reload
+  echo "and REMOVE the old node's line for $SCHOOL from both (if any). Then: systemctl enable --now nexa-core-tunnel"
   echo "tunnel done";;
 
 package)
@@ -214,6 +216,10 @@ lessons)
   echo "lessons done";;
 
 harden)
+  # harden.sh's built-in defaults are Hutjena's addresses: a school without a profile must give its own.
+  if [ -z "$PROFILE" ] && { [ -z "${ADMIN_SOURCES:-}" ] || [ -z "${CHAT_SOURCES:-}" ] || [ -z "${LMS_SOURCES:-}" ]; }; then
+    echo "no profile: set ADMIN_SOURCES, CHAT_SOURCES and LMS_SOURCES for this school (runbook section 5)"; exit 1
+  fi
   if [ -n "$PROFILE" ]; then
     while IFS=$'\t' read -r k v; do export "$k=$v"; done < <(jq -r '.firewall.settings // {} | to_entries[] | "\(.key)\t\(.value)"' "$PROFILE")
   fi
