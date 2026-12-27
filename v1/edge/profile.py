@@ -26,7 +26,7 @@ import re
 import socket
 import subprocess
 import time
-from typing import Any, Callable
+from typing import Any, Callable, Optional
 
 SCHEMA = "nexa.node-profile/1"
 SECRET_NAME = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|PASS|PWD|CREDENTIAL)", re.I)
@@ -41,6 +41,31 @@ def _sh(cmd: list[str], run: Callable = subprocess.run) -> str:
         return r.stdout if r.returncode == 0 else ""
     except (OSError, subprocess.SubprocessError):
         return ""
+
+
+def _ollama_api(path: str) -> Any:
+    """Ollama's own HTTP API on this node. The CLI needs $HOME, which a root systemd service does not have
+    (Hutjena, 27 Dec: models came back empty)."""
+    import urllib.request
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:11434" + path, timeout=5) as r:
+            return json.loads(r.read())
+    except (OSError, ValueError):
+        return None
+
+
+def rules_to_settings(rules: list[str]) -> dict[str, str]:
+    """harden.sh's settings read back from the active ufw rules, for nodes hardened before harden.env existed."""
+    by_port: dict[str, list[str]] = {"22": [], "8000": [], "8103": []}
+    for r in rules:
+        f = r.split()
+        if len(f) >= 3 and "ALLOW" in f and " on " not in r and "(v6)" not in r:
+            port = f[0].split("/")[0]
+            src = f[f.index("ALLOW") + 1]
+            if port in by_port and src != "Anywhere" and src not in by_port[port]:
+                by_port[port].append(src)
+    names = {"22": "ADMIN_SOURCES", "8000": "CHAT_SOURCES", "8103": "LMS_SOURCES"}
+    return {names[p]: " ".join(v) for p, v in by_port.items() if v}
 
 
 def safe_env(path: str) -> dict[str, str]:
@@ -72,7 +97,8 @@ def contains_secret(obj: Any, name: str = "") -> bool:
     return isinstance(obj, str) and bool(SECRET_VALUE.search(obj))
 
 
-def collect(home: str, school: str, run: Callable = subprocess.run, etc: str = "/etc") -> dict[str, Any]:
+def collect(home: str, school: str, run: Callable = subprocess.run, etc: str = "/etc",
+            api: Optional[Callable[[str], Any]] = _ollama_api) -> dict[str, Any]:
     p: dict[str, Any] = {"schema": SCHEMA, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                          "school": school, "node": socket.gethostname()}
     l4t = _sh(["head", "-1", f"{etc}/nv_tegra_release"], run).strip()
@@ -93,9 +119,12 @@ def collect(home: str, school: str, run: Callable = subprocess.run, etc: str = "
         vals = _sh(["nmcli", "-g", "ipv4.method,ipv4.addresses,ipv4.gateway,ipv4.dns", "con", "show", con], run).splitlines()
         vals += [""] * (4 - len(vals))
         p["network"] = {"connection": con, "method": vals[0], "addresses": vals[1], "gateway": vals[2], "dns": vals[3]}
-    p["firewall"] = {"settings": safe_env(f"{etc}/nexa-edge/harden.env"),
-                     "rules": [ln.strip() for ln in _sh(["ufw", "status"], run).splitlines() if "ALLOW" in ln or "DENY" in ln],
-                     "active": "Status: active" in _sh(["ufw", "status"], run)}
+    ufw = _sh(["ufw", "status"], run)
+    rules = [ln.strip() for ln in ufw.splitlines() if "ALLOW" in ln or "DENY" in ln]
+    settings = safe_env(f"{etc}/nexa-edge/harden.env")
+    p["firewall"] = {"settings": settings or rules_to_settings(rules),
+                     "settings_from": "harden.env" if settings else "ufw rules",
+                     "rules": rules, "active": "Status: active" in ufw}
     try:
         ssh = [ln.strip() for ln in open(f"{etc}/ssh/sshd_config.d/01-nexa-hardening.conf") if ln.strip()]
     except OSError:
@@ -123,11 +152,15 @@ def collect(home: str, school: str, run: Callable = subprocess.run, etc: str = "
     p["edge_env"] = safe_env(f"{etc}/nexa-edge/edge.env")
     p["v0_env"] = safe_env(f"{etc}/nexa-v0/v0.env")
     models = []
-    for ln in _sh(["ollama", "list"], run).splitlines()[1:]:
-        f = ln.split()
-        if len(f) >= 2:
-            models.append({"name": f[0], "digest": f[1]})
-    p["models"] = models
+    tags = api("/api/tags") if api else None
+    if tags and isinstance(tags.get("models"), list):
+        models = [{"name": m["name"], "digest": str(m.get("digest", ""))[:12]} for m in tags["models"] if m.get("name")]
+    else:
+        for ln in _sh(["ollama", "list"], run).splitlines()[1:]:
+            f = ln.split()
+            if len(f) >= 2:
+                models.append({"name": f[0], "digest": f[1]})
+    p["models"] = sorted(models, key=lambda m: m["name"])
     od = f"{etc}/systemd/system/ollama.service.d"
     env_lines = []
     for n in sorted(os.listdir(od)) if os.path.isdir(od) else []:
@@ -135,7 +168,10 @@ def collect(home: str, school: str, run: Callable = subprocess.run, etc: str = "
             env_lines += [ln.strip() for ln in open(os.path.join(od, n)) if ln.strip().startswith("Environment")]
         except OSError:
             pass
-    p["ollama"] = {"version": _sh(["ollama", "--version"], run).strip().splitlines()[-1:] or None,
+    ver = (api("/api/version") or {}).get("version") if api else None
+    if not ver:
+        ver = (_sh(["ollama", "--version"], run).split() or [None])[-1]
+    p["ollama"] = {"version": ver,
                    "environment": [e for e in env_lines if not SECRET_NAME.search(e)]}
     vers: dict[str, Any] = {}
     try:

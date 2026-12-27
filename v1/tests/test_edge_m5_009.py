@@ -161,12 +161,13 @@ def test_profile_keeps_settings_and_drops_secrets(tmp_path):
         if cmd[0] == "ssh-keygen":
             out = "256 SHA256:pVRp0fVg2aoEV23DCb6rqiezpUtz8UQSBNdItQwMEIs 203.0.113.5 (ED25519)\n"
         return types.SimpleNamespace(returncode=0, stdout=out, stderr="")
-    p = profile.collect(str(tmp_path / "home"), "hutjena", run=run, etc=str(etc))
+    p = profile.collect(str(tmp_path / "home"), "hutjena", run=run, etc=str(etc), api=None)
     blob = json.dumps(p)
     for secret in ("eyJabc", "a" * 64, "hunter2", "NEXA_IDENTITY_SECRET", "NEXA_INGEST_TOKEN", "Zx9Zx9"):
         assert secret not in blob, secret
     assert p["edge_env"]["NEXA_EDGE_SCHOOL_ID"] == "hutjena" and p["v0_env"]["NEXA_IMAGES"] == "off"
     assert p["firewall"]["settings"] == {"ADMIN_SOURCES": "10.10.50.10"}
+    assert p["ollama"]["version"] == "0.5.7"
     assert p["models"] == [{"name": "llama3.1:8b-instruct-q5_K_M", "digest": "8f3a2b1c4d5e"}]
     assert p["admin"]["windows"] == ["Sat-Sun 00:00-24:00"]
     assert p["tunnel"]["nexa-core"] == {"hostname": "100.64.0.9", "user": "admin"}
@@ -229,3 +230,32 @@ def test_pinned_models_and_settings_are_in_the_repo():
     assert "OLLAMA_NUM_PARALLEL=2" in conf and "PATH=" not in conf
     unit = (DEPLOY / "nexa-v0.service").read_text()
     assert "User=nexa" in unit and "EnvironmentFile=/etc/nexa-v0/v0.env" in unit
+
+
+def test_profile_reads_models_from_ollamas_api_and_firewall_from_ufw(tmp_path):
+    """Hutjena, 27 Dec: as a root service the Ollama CLI has no $HOME and printed nothing, and the node had
+    been hardened before harden.env existed."""
+    etc = tmp_path / "etc"
+    (etc / "nexa-edge").mkdir(parents=True)
+    ufw = ("Status: active\n\nTo Action From\n-- ------ ----\n"
+           "22/tcp                     ALLOW       10.10.50.10                # NEXA admin SSH\n"
+           "22/tcp on tailscale0       ALLOW       Anywhere                   # NEXA admin SSH (tailnet)\n"
+           "8000/tcp                   ALLOW       10.10.50.0/24              # NEXA chat\n"
+           "8103/tcp                   ALLOW       10.10.50.10                # NEXA knowledge (LMS)\n")
+
+    def run(cmd, **kw):
+        return types.SimpleNamespace(returncode=0 if cmd[0] == "ufw" else 1, stdout=ufw if cmd[0] == "ufw" else "", stderr="")
+
+    def api(path):
+        return {"/api/tags": {"models": [{"name": "nomic-embed-text:latest", "digest": "0a109f422b47" + "0" * 52},
+                                         {"name": "llama3.1:8b-instruct-q5_K_M", "digest": "27fe1b0ab52c" + "1" * 52}]},
+                "/api/version": {"version": "0.32.0"}}[path]
+    p = profile.collect(str(tmp_path / "home"), "hutjena", run=run, etc=str(etc), api=api)
+    assert p["models"] == [{"name": "llama3.1:8b-instruct-q5_K_M", "digest": "27fe1b0ab52c"},
+                           {"name": "nomic-embed-text:latest", "digest": "0a109f422b47"}]
+    assert p["ollama"]["version"] == "0.32.0"
+    assert p["firewall"]["settings"] == {"ADMIN_SOURCES": "10.10.50.10", "CHAT_SOURCES": "10.10.50.0/24",
+                                         "LMS_SOURCES": "10.10.50.10"}
+    assert p["firewall"]["settings_from"] == "ufw rules" and not profile.contains_secret(p)
+    m = json.loads((DEPLOY / "models.json").read_text())        # the digests match the approved list's form
+    assert {x["digest"] for x in m["models"]} >= {x["digest"] for x in p["models"]}
