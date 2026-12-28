@@ -64,8 +64,13 @@ preflight)
   echo "preflight done";;
 
 packages)
+  # python3-pip is not needed (each venv brings its own pip) and pulls python3-dev, which must match the exact
+  # libexpat1 version: at Sogeri (28 Dec) the mirror listed a version it no longer had (404). Retry once with a
+  # fresh list for the same reason.
+  PKGS="mariadb-server openssh-client ufw jq curl git python3-venv sqlite3"
   apt-get update -q
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -q mariadb-server openssh-client ufw jq curl git python3-venv python3-pip sqlite3
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -q $PKGS || { sleep 60; apt-get update -q; \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -q --fix-missing $PKGS; }
   apt-mark hold 'nvidia-l4t-*' >/dev/null      # L4T is updated only with a new JetPack image (NEXA-M5-007)
   echo "packages done";;
 
