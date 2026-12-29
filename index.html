@@ -1040,10 +1040,12 @@
     color: #0ea5e9; text-decoration: none;
 }
 .nexa-search-more:hover { text-decoration: underline; }
-    .nexa-agent-tag {
-    display: inline-block; margin-bottom: 6px; padding: 2px 10px; border-radius: 999px;
-    font-size: 11.5px; font-weight: 600; color: #0f5c63; background: #e3f1f2; border: 1px solid #b9dcdf;
+    .user-attachment {
+    display: flex; align-items: center; gap: 8px; margin-bottom: 6px; padding: 6px 10px;
+    border-radius: 10px; background: rgba(255, 255, 255, 0.14); border: 1px solid rgba(255, 255, 255, 0.28);
+    font-size: 12.5px; max-width: 100%;
 }
+.user-attachment span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>
 </head>
 <body class="font-sans" style="background:transparent;">
@@ -2404,6 +2406,7 @@ function addMessage(text, isUser, fileUrl = null, isPdf = false, pairId = null, 
     if (isUser) {
         div.innerHTML = `
             <div class="user-message" ${pairId ? `data-pair-id="${pairId}"` : ''}>
+                ${logMeta && logMeta.attachment ? `<div class="user-attachment" title="Attached document"><i class="fa-solid fa-file-lines"></i><span>${escapeHtml(logMeta.attachment)}</span></div>` : ''}
 		<span class="user-text">${escapeHtml(safeText)}</span>
                 <div class="message-actions">
                     <button class="msg-action-btn" onclick="copyMsgText(this, '${escapeForAttr(safeText)}')" title="Copy">
@@ -2414,12 +2417,8 @@ function addMessage(text, isUser, fileUrl = null, isPdf = false, pairId = null, 
         `;
     } else {
         const pairAttr = pairId ? `data-pair-id="${pairId}"` : '';
-        const agentTag = logMeta && logMeta.agent
-            ? `<div class="nexa-agent-tag" title="The NEXA agent that produced this answer">&#129302; ${escapeHtml(logMeta.agent)}</div>`
-            : '';
         let html = `
             <div class="bot-message" ${pairAttr}>
-                ${agentTag}
                 <div class="markdown-body">${renderMarkdown(safeText)}</div>
         `;
         if (fileUrl) {
@@ -2821,7 +2820,7 @@ async function sendMessage() {
     ? `${assessment.reply} This request was blocked by Nexa student safety guardrails.`
     : assessment.reply;
         addMessage(text, true, null, false, pairId);
-        addMessage(blockedReply, false, null, false, pairId, { logId, userName, agent: assessment.safety ? 'Safety guardrail' : 'Language check' });
+        addMessage(blockedReply, false, null, false, pairId, { logId, userName });
         const blockedLog = {
             log_id: logId,
             session_id: sessionId,
@@ -2866,7 +2865,7 @@ async function sendMessage() {
     let logId = `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
     const clientLogId = logId;
     const timestamp = getInternationalTimestamp();
-    addMessage(text, true, null, false, pairId);
+    addMessage(text, true, null, false, pairId, stagedFileName ? { attachment: stagedFileName } : null);
     pushChatLog({
         log_id: logId,
         session_id: sessionId,
@@ -2989,13 +2988,13 @@ if (mathField) mathField.setValue('');
         const modelText = typeof data.response === 'string' ? data.response : '';
         if (containsUnsafeModelOutput(modelText, data.access_role)) {
             const blockedModelReply = 'I cannot provide that content. This response was blocked by Nexa student safety guardrails.';
-            addMessage(blockedModelReply, false, null, false, pairId, { logId, userName, agent: 'Safety guardrail' });
+            addMessage(blockedModelReply, false, null, false, pairId, { logId, userName });
             await updateLogResponse(logId, blockedModelReply);
             refreshHistoryIfVisible();
             return;
         }
         if (data.image_url && data.image_id) {
-            addMessage(data.response, false, null, false, pairId, { logId, userName, agent: data.agent });
+            addMessage(data.response, false, null, false, pairId, { logId, userName });
             await updateLogResponse(logId, data.response || '', data.pdf_url || null);
             const imageUrl = data.image_url;
             const imageId = data.image_id;
@@ -3021,7 +3020,7 @@ if (mathField) mathField.setValue('');
             }, 2000);
             setTimeout(() => clearInterval(interval), 260000);  // stop after ~4.3 min
         } else {
-            addMessage(data.response, false, data.pdf_url, !!data.pdf_url, pairId, { logId, userName, agent: data.agent });
+            addMessage(data.response, false, data.pdf_url, !!data.pdf_url, pairId, { logId, userName });
             await updateLogResponse(logId, data.response || '');
         }
         refreshHistoryIfVisible();

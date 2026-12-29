@@ -4,7 +4,7 @@ from fastapi import FastAPI, HTTPException, UploadFile, File, Form
 import base64
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 import html
 import uuid
 import secrets
@@ -1569,7 +1569,20 @@ DB_CONFIG = {
 }
 
 TEST_USER_NAME = "Test User"
-MAX_DOC_CHARS = 12000 
+MAX_DOC_CHARS = 12000
+
+
+def add_session_material(session_id: str, label: str, text: str) -> None:
+    """Add an uploaded document or a read web page to this chat's material, NEWEST FIRST.
+
+    The buffer is capped at MAX_DOC_CHARS. It used to be appended to and cut from the end, so a
+    long web page read first filled it and a document uploaded afterwards was cut off entirely:
+    questions about the document were answered from the earlier link. Now the newest item comes
+    first and keeps up to three quarters of the space; older material fills what is left."""
+    newest = f"--- Most recent: {label} ---\n{text}".strip()[: (MAX_DOC_CHARS * 3) // 4]
+    older = SESSION_DOCUMENT_BUFFER.get(session_id, "").replace("--- Most recent: ", "--- Earlier: ")
+    SESSION_DOCUMENT_BUFFER[session_id] = (newest + ("\n\n" + older if older else ""))[:MAX_DOC_CHARS]
+ 
 
 class ChatLogPayload(BaseModel):
     log_id: str
@@ -4610,9 +4623,7 @@ async def upload_file(file: UploadFile = File(...), session_id: str = Form(None)
         raise HTTPException(status_code=422, detail="Could not extract text from this file.")
 
     if session_id:
-        existing = SESSION_DOCUMENT_BUFFER.get(session_id, "")
-        combined = (existing + f"\n\n--- Document: {filename} ---\n{text}").strip()
-        SESSION_DOCUMENT_BUFFER[session_id] = combined[:MAX_DOC_CHARS]
+        add_session_material(session_id, f"Document: {filename}", text)
 
     return {"message": f"'{filename}' uploaded and added to this chat's knowledge.", "chars": len(text)}
 
@@ -4622,6 +4633,11 @@ def startup_tasks():
 
 app.mount("/assets", StaticFiles(directory=IMAGE_OUTPUT_DIR), name="assets")
 
+# The chat page is never cached by the browser: a cached copy kept an old safety filter after an update
+# (the meiosis answer was blocked until the page was refreshed).
+NO_CACHE_HEADERS = {"Cache-Control": "no-cache, no-store, must-revalidate", "Pragma": "no-cache", "Expires": "0"}
+
+
 @app.get("/", response_class=HTMLResponse)
 async def serve_frontend():
     fallback_index = os.path.join(os.path.dirname(__file__), "index (3).html")
@@ -4629,7 +4645,7 @@ async def serve_frontend():
     for index_path in (INDEX_PATH, fallback_index):
         if os.path.exists(index_path):
             with open(index_path, "r", encoding="utf-8") as f:
-                return HTMLResponse(content=f.read())
+                return HTMLResponse(content=f.read(), headers=NO_CACHE_HEADERS)
 
     return HTMLResponse("<h1>index.html not found</h1>", status_code=404)
 
@@ -4900,7 +4916,7 @@ def shared_chat_page(share_token: str):
     for index_path in (INDEX_PATH, os.path.join(WORKSPACE_DIR, "index (3).html")):
         if os.path.exists(index_path):
             with open(index_path, "r", encoding="utf-8") as f:
-                return HTMLResponse(content=f.read())
+                return HTMLResponse(content=f.read(), headers=NO_CACHE_HEADERS)
 
     return HTMLResponse("<h1>index.html not found</h1>", status_code=404)
 
@@ -4916,17 +4932,58 @@ class ChatRequest(BaseModel):
     staged_file_name: Optional[str] = None
     url: Optional[str] = None
 
+# ---------- RESPONSIBLE EDUCATION AGENT (server log only) ----------
+# Every answer is logged once with the NEXA education agent responsible for it (M4-002 to M4-008):
+#   [agent] Student Tutor Agent | task=curriculum answer | with=Curriculum Intelligence Agent | role=student
+STUDENT_TUTOR = "Student Tutor Agent"
+TEACHER_ASSISTANT = "Teacher Assistant Agent"
+CURRICULUM_INTELLIGENCE = "Curriculum Intelligence Agent"
+ASSESSMENT = "Assessment Agent"
+MATH_STEM = "Mathematics & STEM Agent"
+CONTENT_MEDIA = "Content & Media Agent"
+SCHOOL_INSIGHTS = "School Insights Agent"   # reports for school leaders; not reached from the chat
 _ANSWER_AGENT = contextvars.ContextVar("nexa_answer_agent", default=None)
+_AGENT_TASK = contextvars.ContextVar("nexa_agent_task", default="")
+_AGENT_SUPPORT = contextvars.ContextVar("nexa_agent_support", default=())
+_AGENT_ROLE = contextvars.ContextVar("nexa_agent_role", default="")
+_AGENT_LOGGED = contextvars.ContextVar("nexa_agent_logged", default=False)
 
 
-def mark_agent(name: str) -> None:
-    """Record which NEXA agent produced this request's answer; sent to the chat page as `agent`."""
-    _ANSWER_AGENT.set(name)
+def start_agent_trace(role: str = "") -> None:
+    _ANSWER_AGENT.set(None); _AGENT_TASK.set(""); _AGENT_SUPPORT.set(()); _AGENT_LOGGED.set(False)
+    _AGENT_ROLE.set(role or "")
+
+
+def learner_agent() -> str:
+    """The agent that answers this user directly: Teacher Assistant for teachers, Student Tutor otherwise."""
+    return TEACHER_ASSISTANT if _AGENT_ROLE.get() == "teacher" else STUDENT_TUTOR
+
+
+def mark_agent(agent: str, task: str = "") -> None:
+    """Record the education agent responsible for this request's answer, and what it did."""
+    _ANSWER_AGENT.set(agent)
+    _AGENT_TASK.set(task)
+
+
+def support_agent(agent: str) -> None:
+    """Record an agent that contributed to the answer (for example curriculum retrieval)."""
+    if agent not in _AGENT_SUPPORT.get():
+        _AGENT_SUPPORT.set(_AGENT_SUPPORT.get() + (agent,))
+
+
+def log_agent() -> None:
+    if _AGENT_LOGGED.get():
+        return
+    _AGENT_LOGGED.set(True)
+    agent = _ANSWER_AGENT.get() or learner_agent()
+    task = _AGENT_TASK.get() or "quick reply"
+    support = [a for a in _AGENT_SUPPORT.get() if a != agent]
+    print(f"[agent] {agent} | task={task}" + (f" | with={', '.join(support)}" if support else "")
+          + f" | role={_AGENT_ROLE.get() or 'unknown'}", flush=True)
 
 
 class ChatResponse(BaseModel):
     response: str
-    agent: Optional[str] = Field(default_factory=lambda: _ANSWER_AGENT.get())
     session_id: str
     access_role: Optional[str] = None
     status_message: Optional[str] = None
@@ -4934,6 +4991,9 @@ class ChatResponse(BaseModel):
     image_url: Optional[str] = None
     image_id: Optional[str] = None
     log_id: Optional[str] = None
+
+    def model_post_init(self, __context) -> None:
+        log_agent()   # one [agent] line per answer, in the server log
 
 
 class ChatStatusResponse(BaseModel):
@@ -5072,9 +5132,7 @@ async def read_url_endpoint(request: UrlReadRequest):
         )
 
     # Store the page in the session document buffer so later questions can reference it too.
-    existing = SESSION_DOCUMENT_BUFFER.get(session_id, "")
-    combined = (existing + f"\n\n--- Web page: {url} ---\n{page_text}").strip()
-    SESSION_DOCUMENT_BUFFER[session_id] = combined[:MAX_DOC_CHARS]
+    add_session_material(session_id, f"Web page: {url}", page_text)
 
     question = (request.question or "").strip() or "Summarize this web page clearly for a student."
 
@@ -5481,7 +5539,7 @@ def _is_explain_request(message: str) -> bool:
 
 @app.post("/chat", response_model=ChatResponse)
 async def chat_endpoint(request: ChatRequest):
-    _ANSWER_AGENT.set(None)
+    start_agent_trace()
     # ---------- ROLE RESOLUTION ----------
     try:
         access_role = infer_access_role(request.user_email)
@@ -5492,6 +5550,7 @@ async def chat_endpoint(request: ChatRequest):
         normalized_email = prior.get("email", "")
     session_id = request.session_id or str(uuid.uuid4())
     SESSION_ACCESS_PROFILE[session_id] = {"email": normalized_email, "role": access_role}
+    _AGENT_ROLE.set(access_role)
     student_name = (request.user_name or "").strip()
     def _log_name() -> str:
         return student_name or normalized_email or TEST_USER_NAME
@@ -5523,10 +5582,9 @@ async def chat_endpoint(request: ChatRequest):
                 status_message="Nexa is Searching ...", pdf_url=None,
                 image_url=None, image_id=None, log_id=str(uuid.uuid4()),
             )
-        existing = SESSION_DOCUMENT_BUFFER.get(session_id, "")
-        combined = (existing + f"\n\n--- Web page: {page_url} ---\n{page_text}").strip()
-        SESSION_DOCUMENT_BUFFER[session_id] = combined[:MAX_DOC_CHARS]
+        add_session_material(session_id, f"Web page: {page_url}", page_text)
         question = page_question or "Summarize this web page clearly for a student."
+        mark_agent(learner_agent(), "web page reading")
         url_system = (
             "You are Nexa, an educational assistant. Read the web page content provided "
             "and answer the user's request accurately in clean Markdown, using only that "
@@ -5612,6 +5670,7 @@ async def chat_endpoint(request: ChatRequest):
         reply_ctx = (request.reply_context or "").strip()[:MAX_DOC_CHARS]
         doc_context = SESSION_DOCUMENT_BUFFER.get(session_id, "")
         print(f"[context] reply_ctx={len(reply_ctx)} chars, doc={len(doc_context)} chars")
+        _AGENT_ROLE.set(access_role)
         doc_referenced = bool(doc_context) and bool(
             _DOC_REFERENCE_RE.search(request.message)
             or re.search(r'\b(this|that|it|the|these|those)\b', request.message, re.IGNORECASE))
@@ -5620,7 +5679,7 @@ async def chat_endpoint(request: ChatRequest):
             meta_answer = answer_about_conversation(request.message, session_id, access_role)
             if meta_answer:
                 print("[answer] served from conversation transcript")
-                mark_agent("Conversation memory")
+                mark_agent(learner_agent(), "conversation memory")
                 return _finish(meta_answer)
             print("[conversation] meta answer unavailable, continuing to normal routing")
         if reply_ctx or doc_referenced or doc_context:
@@ -5639,11 +5698,11 @@ async def chat_endpoint(request: ChatRequest):
                 and not any(w in lower_msg for w in _NEW_CONTENT_WORDS)):
             kind = "lesson" if _is_lesson_request(reply_ctx.lower()) else "nexa"
             pdf_url = build_answer_pdf(reply_ctx, kind)
-            mark_agent("Document agent")
+            mark_agent(CONTENT_MEDIA, "PDF export")
             return _finish("Here's that as a PDF.", pdf_url=pdf_url)
         # ================= MATHS FIRST =================
         if looks_like_math(search_message) and not doc_referenced:
-            mark_agent("Maths agent")
+            mark_agent(MATH_STEM, "maths solution")
             math_input = normalize_math_input(search_message)
             computed = solve_with_sympy(math_input) or llm_to_sympy(math_input)
             if computed:
@@ -5679,7 +5738,8 @@ async def chat_endpoint(request: ChatRequest):
             _ANSWER_AGENT.set(None)
         # ================= PENDING CLARIFICATIONS =================
         if pending_question and not pending_image_request:
-            mark_agent("Quiz agent")
+            mark_agent(ASSESSMENT, "assessment questions")
+            support_agent(CURRICULUM_INTELLIGENCE)
             SESSION_PENDING_QUESTION.pop(session_id, None)
             reply = (request.message or "").strip()
             if reply.lower() in ("cancel", "never mind", "nevermind", "stop", "no"):
@@ -5692,7 +5752,8 @@ async def chat_endpoint(request: ChatRequest):
             }
             return _generate_questions_and_finish(spec, reply, access_role, lower_msg, _finish)
         if pending_lesson and not pending_image_request:
-            mark_agent("Lesson-plan agent")
+            mark_agent(TEACHER_ASSISTANT, "lesson plan")
+            support_agent(CURRICULUM_INTELLIGENCE)
             reply = (request.message or "").strip()
             if reply.lower() in ("cancel", "never mind", "nevermind", "stop", "no"):
                 SESSION_PENDING_LESSON.pop(session_id, None)
@@ -5747,12 +5808,12 @@ async def chat_endpoint(request: ChatRequest):
             intent = "document_or_reply"
         # ---- DOCUMENT / QUOTED-REPLY QUESTIONS ----
         if intent == "document_or_reply":
-            mark_agent("Document agent")
+            mark_agent(learner_agent(), "uploaded document or link")
             source = reply_ctx if reply_ctx else doc_context
             doc_system = (
                 "You are Nexa, an educational assistant. The user is asking about the "
                 "material supplied with their message: a passage they quoted, or a document "
-                "they uploaded. That material is the ONLY subject. Never describe the "
+                "they uploaded. That material is the ONLY subject. When several items are supplied, the user means the one marked 'Most recent' unless they name another. Never describe the "
                 "conversation itself, and ignore other topics discussed earlier. Follow the "
                 "user's instructions exactly: if they ask for simpler language, a shorter "
                 "answer, or one specific item from it, do that rather than starting a new "
@@ -5770,7 +5831,8 @@ async def chat_endpoint(request: ChatRequest):
             intent = "general"
         # ---- LESSON PLAN (teacher only) ----
         if intent == "generate_lesson":
-            mark_agent("Lesson-plan agent")
+            mark_agent(TEACHER_ASSISTANT, "lesson plan")
+            support_agent(CURRICULUM_INTELLIGENCE)
             if access_role != "teacher":
                 return _finish("Only teachers can create full lesson plans. "
                                "Please sign in with a teacher EduNex account.")
@@ -5802,7 +5864,8 @@ async def chat_endpoint(request: ChatRequest):
                 spec.get("topic", ""), lower_msg, _finish)
         # ---- QUESTION GENERATION (teacher only) ----
         if intent == "generate_questions":
-            mark_agent("Quiz agent")
+            mark_agent(ASSESSMENT, "assessment questions")
+            support_agent(CURRICULUM_INTELLIGENCE)
             if access_role != "teacher":
                 return _finish("Only teachers can generate assessment questions. "
                                "Please sign in with a teacher EduNex account.")
@@ -5841,20 +5904,20 @@ async def chat_endpoint(request: ChatRequest):
                 spec, search_message, access_role, lower_msg, _finish)
         # ---- IMAGE GENERATION ----
         if intent == "generate_image" or pending_image_request:
-            mark_agent("Diagram and image agent")
+            mark_agent(CONTENT_MEDIA, "diagram or image")
             return _handle_image_generation(
                 request, session_id, pending_image_request, lower_msg, _finish)
         # ---- SMALLTALK ----
         if intent == "smalltalk":
-            mark_agent("Conversation agent")
+            mark_agent(learner_agent(), "conversation")
             return _finish(build_conversational_reply(request.message, student_name, session_id))
         answer = solve_simple_reasoning_question(search_message) or None
         if answer is not None:
-            mark_agent("Reasoning agent")
+            mark_agent(MATH_STEM, "reasoning")
         if answer is None:
             answer = build_nexa_faq_answer(search_message, session_id=session_id) or None
             if answer is not None:
-                mark_agent("NEXA help agent")
+                mark_agent(learner_agent(), "NEXA help")
         # Curriculum: retrieve on the search string, answer on the raw message.
         if answer is None and intent == "curriculum":
             curriculum = None
@@ -5866,6 +5929,7 @@ async def chat_endpoint(request: ChatRequest):
                 print(f"Curriculum retrieval failed: {exc}")
             if curriculum:
                 print(f"[curriculum] sources: {', '.join(curriculum.get('sources', [])[:8])}")
+                support_agent(CURRICULUM_INTELLIGENCE)
             if curriculum and not _material_covers_topic(search_message, curriculum["context"]):
                 print("[answer] retrieved material does not match the question -> general")
                 curriculum = None
@@ -5879,7 +5943,7 @@ async def chat_endpoint(request: ChatRequest):
                 if drafted and not curriculum_answer_is_evasive(drafted):
                     answer = drafted
                     print("[answer] served from curriculum with history")
-                    mark_agent("Curriculum agent")
+                    mark_agent(learner_agent(), "curriculum answer")
                 else:
                     print("[answer] curriculum evasive or empty -> general knowledge; drafted: "
                           f"{(drafted or '')[:240]!r}")
@@ -5889,13 +5953,13 @@ async def chat_endpoint(request: ChatRequest):
             if not internet_available():
                 answer = OFFLINE_WEB_REPLY
                 print("[answer] web request while offline -> told the user")
-                mark_agent("Web and news agent (offline)")
+                mark_agent(learner_agent(), "web search (offline)")
             else:
                 web_answer = synthesize_web_answer(request.message, access_role)
                 if web_answer:
                     answer = web_answer
                     print(f"[answer] web search ({'news' if is_news_query(request.message) else 'web'})")
-                    mark_agent("Web and news agent")
+                    mark_agent(learner_agent(), f"web search ({'news' if is_news_query(request.message) else 'web'})")
                 else:
                     print("[answer] web search found nothing usable -> general knowledge")
         if answer is None:
@@ -5917,7 +5981,7 @@ async def chat_endpoint(request: ChatRequest):
                 extra_material=doc_context if (doc_context and not reply_ctx) else "") or None
             if answer:
                 print("[answer] served from general knowledge with history")
-                mark_agent("General-knowledge agent")
+                mark_agent(learner_agent(), "general knowledge")
         if answer is None:
             answer = ("I can't write an answer right now: NEXA's answer model is not responding. "
                       "Please try again in a minute.") if not _model_responding() else (
