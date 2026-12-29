@@ -2207,11 +2207,17 @@ const OUTPUT_BLOCKED_CATEGORIES = [
     'drugs or substances'
 ];
 
-function containsUnsafeModelOutput(text) {
+// Teachers get news and subject answers that report violence, crime or drugs (a news answer about PNG
+// usually does); for teachers only sexual content and self-harm are still blocked in a reply.
+const TEACHER_OUTPUT_BLOCKED_CATEGORIES = ['sexual content', 'self-harm'];
+
+function containsUnsafeModelOutput(text, accessRole) {
     const value = withoutCurriculumPhrases(text);
-    return guardrailRules.some(rule =>
-        OUTPUT_BLOCKED_CATEGORIES.includes(rule.name) && rule.pattern.test(value)
-    );
+    const signed = window.nexaSessionInfo && window.nexaSessionInfo.role;
+    const role = signed || (accessRole === 'teacher' || accessRole === 'student'
+        ? accessRole : inferAccessRoleFromEmail(accessRole || ''));
+    const blocked = role === 'teacher' ? TEACHER_OUTPUT_BLOCKED_CATEGORIES : OUTPUT_BLOCKED_CATEGORIES;
+    return guardrailRules.some(rule => blocked.includes(rule.name) && rule.pattern.test(value));
 }
 
 function pushChatLog(logEntry) {
@@ -2973,7 +2979,7 @@ if (mathField) mathField.setValue('');
             logItem.log_id = logId;
         }
         const modelText = typeof data.response === 'string' ? data.response : '';
-        if (containsUnsafeModelOutput(modelText)) {
+        if (containsUnsafeModelOutput(modelText, data.access_role)) {
             const blockedModelReply = 'I cannot provide that content. This response was blocked by Nexa student safety guardrails.';
             addMessage(blockedModelReply, false, null, false, pairId, { logId, userName });
             await updateLogResponse(logId, blockedModelReply);
