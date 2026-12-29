@@ -8,7 +8,11 @@ SRC = open(os.path.join(os.path.dirname(__file__), "..", "..", "main.py"), encod
 
 def test_images_can_be_switched_off_per_server():
     assert 'IMAGE_FEATURE_ENABLED = os.environ.get("NEXA_IMAGES", "on")' in SRC
-    assert "Image generation isn't available on this server" in SRC
+    assert "Drawing pictures isn't available on this server" in SRC
+    # ...but graphs, flowcharts, molecules and reactions are drawn exactly first, whatever NEXA_IMAGES says
+    # (Hutjena, 29 Dec: "Plot y = 2x + 3" was refused on the school node).
+    handler = SRC[SRC.index("def _handle_image_generation"):]
+    assert handler.index("_exact_science_image(") < handler.index("IMAGE_FEATURE_ENABLED")
 
 
 def test_links_in_the_message_are_read_or_refused_offline():
