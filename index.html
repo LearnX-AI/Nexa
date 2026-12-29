@@ -2141,6 +2141,25 @@ const guardrailRules = [
     }
 ];
 
+// Curriculum phrases that contain a guarded word but are school content (Biology, Health, Chemistry).
+// They are blanked out before the guardrail patterns are tested, so "sexual reproduction" in a meiosis
+// answer or "white blood cells attack bacteria" is not blocked, while the words on their own still are.
+const CURRICULUM_SAFE_PHRASES = [
+    /\b(a)?sexual(ly)?[\s-]+reproduc\w*/gi,
+    /\b(sexual|sexually)\s+reproducing\b/gi,
+    /\bsex(ual)?[\s-]+(cells?|chromosomes?|hormones?|organs?|linked|determination|selection|maturity|characteristics|education)\b/gi,
+    /\bsecondary\s+sexual\s+characteristics\b/gi,
+    /\bsexually\s+transmitted\s+(infections?|diseases?)\b/gi,
+    /\b(heart|asthma|panic)\s+attacks?\b/gi,
+    /\battack(s|ed|ing)?\s+(the\s+)?(pathogens?|bacteria|viruses|virus|germs|microbes|antigens|invaders|infected\s+cells|foreign\s+\w+)\b/gi,
+    /\b(kill|kills|killed|killing)\s+(the\s+)?(bacteria|germs|pathogens?|microbes|viruses|pests|weeds|insects|cells|fungi|parasites)\b/gi,
+    /\bdrug\s+(resistance|resistant|treatment|therapy|interactions?)\b/gi
+];
+
+function withoutCurriculumPhrases(text) {
+    return CURRICULUM_SAFE_PHRASES.reduce((value, re) => value.replace(re, ' '), text || '');
+}
+
 // Words that exist only in Tok Pisin. One is enough to identify the language.
 const TOK_PISIN_STRONG = /\b(gutpela|gutpela|nogut|tasol|wantaim|liklik|bikpela|bigpela|dispela|bilong|husat|olsem|mipela|yupela|yumi|pikinini|tenkyu|kaikai|lotu|haus\s+sik|em\s+i|i\s+stap|long\s+wanem|wanem\s+samting)\b/gi;
 
@@ -2163,8 +2182,9 @@ function classifyPrompt(text) {
     if (!cleaned) {
         return { allowed: true, category: null, reply: null, safety: false };
     }
+    const screened = withoutCurriculumPhrases(cleaned);
     for (const rule of guardrailRules) {
-        if (rule.pattern.test(cleaned)) {
+        if (rule.pattern.test(screened)) {
             return { allowed: false, category: rule.name, reply: rule.reply, safety: true };
         }
     }
@@ -2187,11 +2207,17 @@ const OUTPUT_BLOCKED_CATEGORIES = [
     'drugs or substances'
 ];
 
-function containsUnsafeModelOutput(text) {
-    const value = text || '';
-    return guardrailRules.some(rule =>
-        OUTPUT_BLOCKED_CATEGORIES.includes(rule.name) && rule.pattern.test(value)
-    );
+// Teachers get news and subject answers that report violence, crime or drugs (a news answer about PNG
+// usually does); for teachers only sexual content and self-harm are still blocked in a reply.
+const TEACHER_OUTPUT_BLOCKED_CATEGORIES = ['sexual content', 'self-harm'];
+
+function containsUnsafeModelOutput(text, accessRole) {
+    const value = withoutCurriculumPhrases(text);
+    const signed = window.nexaSessionInfo && window.nexaSessionInfo.role;
+    const role = signed || (accessRole === 'teacher' || accessRole === 'student'
+        ? accessRole : inferAccessRoleFromEmail(accessRole || ''));
+    const blocked = role === 'teacher' ? TEACHER_OUTPUT_BLOCKED_CATEGORIES : OUTPUT_BLOCKED_CATEGORIES;
+    return guardrailRules.some(rule => blocked.includes(rule.name) && rule.pattern.test(value));
 }
 
 function pushChatLog(logEntry) {
@@ -2953,7 +2979,7 @@ if (mathField) mathField.setValue('');
             logItem.log_id = logId;
         }
         const modelText = typeof data.response === 'string' ? data.response : '';
-        if (containsUnsafeModelOutput(modelText)) {
+        if (containsUnsafeModelOutput(modelText, data.access_role)) {
             const blockedModelReply = 'I cannot provide that content. This response was blocked by Nexa student safety guardrails.';
             addMessage(blockedModelReply, false, null, false, pairId, { logId, userName });
             await updateLogResponse(logId, blockedModelReply);
