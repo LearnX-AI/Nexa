@@ -4,7 +4,7 @@ from fastapi import FastAPI, HTTPException, UploadFile, File, Form
 import base64
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 import html
 import uuid
 import secrets
@@ -4916,8 +4916,17 @@ class ChatRequest(BaseModel):
     staged_file_name: Optional[str] = None
     url: Optional[str] = None
 
+_ANSWER_AGENT = contextvars.ContextVar("nexa_answer_agent", default=None)
+
+
+def mark_agent(name: str) -> None:
+    """Record which NEXA agent produced this request's answer; sent to the chat page as `agent`."""
+    _ANSWER_AGENT.set(name)
+
+
 class ChatResponse(BaseModel):
     response: str
+    agent: Optional[str] = Field(default_factory=lambda: _ANSWER_AGENT.get())
     session_id: str
     access_role: Optional[str] = None
     status_message: Optional[str] = None
@@ -5472,6 +5481,7 @@ def _is_explain_request(message: str) -> bool:
 
 @app.post("/chat", response_model=ChatResponse)
 async def chat_endpoint(request: ChatRequest):
+    _ANSWER_AGENT.set(None)
     # ---------- ROLE RESOLUTION ----------
     try:
         access_role = infer_access_role(request.user_email)
@@ -5610,6 +5620,7 @@ async def chat_endpoint(request: ChatRequest):
             meta_answer = answer_about_conversation(request.message, session_id, access_role)
             if meta_answer:
                 print("[answer] served from conversation transcript")
+                mark_agent("Conversation memory")
                 return _finish(meta_answer)
             print("[conversation] meta answer unavailable, continuing to normal routing")
         if reply_ctx or doc_referenced or doc_context:
@@ -5628,9 +5639,11 @@ async def chat_endpoint(request: ChatRequest):
                 and not any(w in lower_msg for w in _NEW_CONTENT_WORDS)):
             kind = "lesson" if _is_lesson_request(reply_ctx.lower()) else "nexa"
             pdf_url = build_answer_pdf(reply_ctx, kind)
+            mark_agent("Document agent")
             return _finish("Here's that as a PDF.", pdf_url=pdf_url)
         # ================= MATHS FIRST =================
         if looks_like_math(search_message) and not doc_referenced:
+            mark_agent("Maths agent")
             math_input = normalize_math_input(search_message)
             computed = solve_with_sympy(math_input) or llm_to_sympy(math_input)
             if computed:
@@ -5663,8 +5676,10 @@ async def chat_endpoint(request: ChatRequest):
                 pdf_url = build_answer_pdf(body, "nexa") if "pdf" in lower_msg else None
                 return _finish(body, pdf_url=pdf_url)
             print("[maths] tutor produced nothing, continuing to normal routing")
+            _ANSWER_AGENT.set(None)
         # ================= PENDING CLARIFICATIONS =================
         if pending_question and not pending_image_request:
+            mark_agent("Quiz agent")
             SESSION_PENDING_QUESTION.pop(session_id, None)
             reply = (request.message or "").strip()
             if reply.lower() in ("cancel", "never mind", "nevermind", "stop", "no"):
@@ -5677,6 +5692,7 @@ async def chat_endpoint(request: ChatRequest):
             }
             return _generate_questions_and_finish(spec, reply, access_role, lower_msg, _finish)
         if pending_lesson and not pending_image_request:
+            mark_agent("Lesson-plan agent")
             reply = (request.message or "").strip()
             if reply.lower() in ("cancel", "never mind", "nevermind", "stop", "no"):
                 SESSION_PENDING_LESSON.pop(session_id, None)
@@ -5731,6 +5747,7 @@ async def chat_endpoint(request: ChatRequest):
             intent = "document_or_reply"
         # ---- DOCUMENT / QUOTED-REPLY QUESTIONS ----
         if intent == "document_or_reply":
+            mark_agent("Document agent")
             source = reply_ctx if reply_ctx else doc_context
             doc_system = (
                 "You are Nexa, an educational assistant. The user is asking about the "
@@ -5753,6 +5770,7 @@ async def chat_endpoint(request: ChatRequest):
             intent = "general"
         # ---- LESSON PLAN (teacher only) ----
         if intent == "generate_lesson":
+            mark_agent("Lesson-plan agent")
             if access_role != "teacher":
                 return _finish("Only teachers can create full lesson plans. "
                                "Please sign in with a teacher EduNex account.")
@@ -5784,6 +5802,7 @@ async def chat_endpoint(request: ChatRequest):
                 spec.get("topic", ""), lower_msg, _finish)
         # ---- QUESTION GENERATION (teacher only) ----
         if intent == "generate_questions":
+            mark_agent("Quiz agent")
             if access_role != "teacher":
                 return _finish("Only teachers can generate assessment questions. "
                                "Please sign in with a teacher EduNex account.")
@@ -5822,14 +5841,20 @@ async def chat_endpoint(request: ChatRequest):
                 spec, search_message, access_role, lower_msg, _finish)
         # ---- IMAGE GENERATION ----
         if intent == "generate_image" or pending_image_request:
+            mark_agent("Diagram and image agent")
             return _handle_image_generation(
                 request, session_id, pending_image_request, lower_msg, _finish)
         # ---- SMALLTALK ----
         if intent == "smalltalk":
+            mark_agent("Conversation agent")
             return _finish(build_conversational_reply(request.message, student_name, session_id))
         answer = solve_simple_reasoning_question(search_message) or None
+        if answer is not None:
+            mark_agent("Reasoning agent")
         if answer is None:
             answer = build_nexa_faq_answer(search_message, session_id=session_id) or None
+            if answer is not None:
+                mark_agent("NEXA help agent")
         # Curriculum: retrieve on the search string, answer on the raw message.
         if answer is None and intent == "curriculum":
             curriculum = None
@@ -5854,6 +5879,7 @@ async def chat_endpoint(request: ChatRequest):
                 if drafted and not curriculum_answer_is_evasive(drafted):
                     answer = drafted
                     print("[answer] served from curriculum with history")
+                    mark_agent("Curriculum agent")
                 else:
                     print("[answer] curriculum evasive or empty -> general knowledge; drafted: "
                           f"{(drafted or '')[:240]!r}")
@@ -5863,11 +5889,13 @@ async def chat_endpoint(request: ChatRequest):
             if not internet_available():
                 answer = OFFLINE_WEB_REPLY
                 print("[answer] web request while offline -> told the user")
+                mark_agent("Web and news agent (offline)")
             else:
                 web_answer = synthesize_web_answer(request.message, access_role)
                 if web_answer:
                     answer = web_answer
                     print(f"[answer] web search ({'news' if is_news_query(request.message) else 'web'})")
+                    mark_agent("Web and news agent")
                 else:
                     print("[answer] web search found nothing usable -> general knowledge")
         if answer is None:
@@ -5889,6 +5917,7 @@ async def chat_endpoint(request: ChatRequest):
                 extra_material=doc_context if (doc_context and not reply_ctx) else "") or None
             if answer:
                 print("[answer] served from general knowledge with history")
+                mark_agent("General-knowledge agent")
         if answer is None:
             answer = ("I can't write an answer right now: NEXA's answer model is not responding. "
                       "Please try again in a minute.") if not _model_responding() else (

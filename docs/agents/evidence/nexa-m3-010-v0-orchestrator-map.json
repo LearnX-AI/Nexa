@@ -381,6 +381,12 @@
       "decision": "deprecate",
       "v1": null,
       "note": "As _handle_image_generation."
+    },
+    "mark_agent": {
+      "decision": "refactor",
+      "v1": null,
+      "note": "Labels each reply with the agent that produced it (shown in the chat). In v1 the orchestrator's agent id plays this role.",
+      "milestone": "M5"
     }
   },
   "session_state": {
