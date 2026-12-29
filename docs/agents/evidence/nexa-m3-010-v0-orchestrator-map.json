@@ -385,7 +385,37 @@
     "mark_agent": {
       "decision": "refactor",
       "v1": null,
-      "note": "Labels each reply with the agent that produced it (shown in the chat). In v1 the orchestrator's agent id plays this role.",
+      "note": "Records the education agent responsible for each answer (M4-002 to M4-008); logged as one [agent] line per answer. In v1 the orchestrator's agent id plays this role.",
+      "milestone": "M5"
+    },
+    "start_agent_trace": {
+      "decision": "refactor",
+      "v1": null,
+      "note": "Starts the per-request agent record (see mark_agent).",
+      "milestone": "M5"
+    },
+    "learner_agent": {
+      "decision": "refactor",
+      "v1": null,
+      "note": "Student Tutor Agent for students, Teacher Assistant Agent for teachers (see mark_agent).",
+      "milestone": "M5"
+    },
+    "support_agent": {
+      "decision": "refactor",
+      "v1": null,
+      "note": "Records a contributing agent, such as Curriculum Intelligence for retrieval (see mark_agent).",
+      "milestone": "M5"
+    },
+    "log_agent": {
+      "decision": "refactor",
+      "v1": null,
+      "note": "Writes the one [agent] log line per answer (see mark_agent).",
+      "milestone": "M5"
+    },
+    "add_session_material": {
+      "decision": "refactor",
+      "v1": null,
+      "note": "Uploaded documents and read web pages, newest first, so a new upload is not cut off by an earlier link. In v1 uploads are per-request inputs to the agent run.",
       "milestone": "M5"
     }
   },
