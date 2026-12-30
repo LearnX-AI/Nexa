@@ -211,7 +211,7 @@ def classify_science_image(subject: str, ctx: str = "") -> dict:
         raw = (resp.content if hasattr(resp, "content") else str(resp)).strip()
         raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw).strip()
         spec = json.loads(raw)
-        print(f"[image] engine={spec.get('engine')}")
+        print(f"[image] engine={spec.get('engine')}", flush=True)
         return spec
     except Exception as exc:
         print(f"[image] classify failed: {exc}")
@@ -1386,7 +1386,11 @@ def render_science_image(subject: str, out_path: str, ctx: str = "") -> dict:
     or      {"ready": False, "engine": "diffusion", "prompt", "caption"}  to diffuse.
     """
     spec = classify_science_image(subject, ctx)
-    engine = spec.get("engine", "diffusion")
+    # The classifier sometimes answers with a tool name instead of an engine (core, 30 Dec: "matplotlib").
+    engine = str(spec.get("engine", "diffusion")).strip().lower()
+    engine = {"matplotlib": "plot", "graph": "plot", "chart": "plot", "mermaid": "flow", "flowchart": "flow",
+              "diagram_flow": "flow", "rdkit": "molecule", "smiles": "molecule", "structure": "molecule",
+              "chemical_reaction": "reaction"}.get(engine, engine)
     caption = spec.get("caption", subject)
 
     ok = False
@@ -5056,7 +5060,10 @@ class ChatResponse(BaseModel):
     image_id: Optional[str] = None
     log_id: Optional[str] = None
 
-    def model_post_init(self, __context) -> None:
+    def __init__(self, **data):
+        # Not model_post_init: that needs pydantic 2, and the core runs pydantic 1, where it is
+        # silently ignored (no [agent] lines on the core, 30 Dec). __init__ works in both.
+        super().__init__(**data)
         log_agent()   # one [agent] line per answer, in the server log
 
 
@@ -6198,7 +6205,7 @@ def _exact_science_image(subject: str, session_id: str, _finish):
     ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     filename = f"image_{ts}.png"
     out = render_science_image(subject, os.path.join(IMAGE_OUTPUT_DIR, filename), ctx)
-    print(f"[image] engine={out.get('engine')} ready={out.get('ready')}")
+    print(f"[image] exact engine={out.get('engine')} ready={out.get('ready')}", flush=True)
     if not out.get("ready"):
         return None
     IMAGE_STATUS[ts] = "ready"
