@@ -1322,60 +1322,118 @@ def _render_flow(mermaid_src: str, out_path: str) -> bool:
 
 
 def _render_flow_matplotlib(mermaid_src: str, out_path: str) -> bool:
-    """A flowchart from simple Mermaid ("A[Start] --> B[Next]", optional |label|), drawn with matplotlib.
-    Needs no Node or mmdc, so it works on a school node offline. Boxes go top to bottom in first-seen order."""
+    """A flowchart from simple Mermaid, drawn with matplotlib (no Node or mmdc, so it works on a school
+    node offline). Reads --> , --- , -.-> , ==> , -- text --> and |label| links, and ; between statements.
+    A cycle (a link back to an earlier step, as in the water cycle) is drawn as a ring; otherwise the
+    steps go top to bottom. If no link can be read, the steps are joined in order."""
     try:
+        import math
         from matplotlib.patches import FancyBboxPatch
         import textwrap as _tw
         labels, order, edges = {}, [], []
-        node = r"([A-Za-z0-9_]+)\s*(?:\[\(?\s*\"?([^\]\)\"]+?)\"?\s*\)?\]|\(\(?\s*\"?([^)\"]+?)\"?\s*\)?\)|\{\s*\"?([^}\"]+?)\"?\s*\})?"
-        def see(m_id, *texts):
+        node = (r"([A-Za-z0-9_]+)\s*(?:\[+\(?\s*\"?([^\]\)\"]+?)\"?\s*\)?\]+|\(+\s*\"?([^)\"]+?)\"?\s*\)+"
+                r"|\{+\s*\"?([^}\"]+?)\"?\s*\}+|>\s*\"?([^\]\"]+?)\"?\s*\])?")
+        link = r"\s*(?:--\s*([^-|>]+?)\s*-->|-\.+-?>|==+>|--+>|---+|-\.-+)\s*(?:\|([^|]*)\|\s*)?"
+
+        def see(nid, *texts):
             text = next((t for t in texts if t), None)
-            if m_id not in labels:
-                order.append(m_id); labels[m_id] = text or m_id
+            if nid not in labels:
+                order.append(nid); labels[nid] = (text or nid).strip()
             elif text:
-                labels[m_id] = text
-        for line in (mermaid_src or "").splitlines():
-            line = line.strip().rstrip(";")
-            if not line or line.lower().startswith(("graph", "flowchart", "%%", "style", "classdef", "class ")):
+                labels[nid] = text.strip()
+
+        src = (mermaid_src or "").replace("```mermaid", "").replace("```", "")
+        for line in re.split(r"[\n;]", src):
+            line = line.strip()
+            if not line or line.lower().startswith(("graph", "flowchart", "%%", "style", "classdef", "class ",
+                                                     "linkstyle", "subgraph", "end", "direction")):
                 continue
-            parts = re.split(r"\s*-+\.?-*>\s*(?:\|([^|]*)\|\s*)?|\s*==+>\s*", line)
+            pieces = re.split(link, line)
+            # re.split with two groups: [node, mid_text, pipe_label, node, ...]
             ids = []
-            for k in range(0, len(parts), 2):
-                m = re.match(node, (parts[k] or "").strip())
-                if m:
-                    see(m.group(1), m.group(2), m.group(3), m.group(4)); ids.append(m.group(1))
+            for k in range(0, len(pieces), 3):
+                m = re.match(node, (pieces[k] or "").strip())
+                if m and m.group(1):
+                    see(m.group(1), m.group(2), m.group(3), m.group(4), m.group(5)); ids.append(m.group(1))
             for k in range(len(ids) - 1):
-                lab = parts[2 * k + 1] if 2 * k + 1 < len(parts) else None
-                edges.append((ids[k], ids[k + 1], (lab or "").strip()))
-        if len(order) < 2 or len(order) > 14:
+                lab = (pieces[3 * k + 1] or pieces[3 * k + 2] or "") if 3 * k + 2 < len(pieces) else ""
+                edges.append((ids[k], ids[k + 1], lab.strip()))
+        n = len(order)
+        if n < 2 or n > 14:
+            print(f"[image] flowchart: {n} steps read, not drawn. Source: {src[:300]!r}", flush=True)
             return False
-        n = len(order); step = 1.3
-        fig, ax = plt.subplots(figsize=(6, max(3, n * step * 0.75)))
-        ax.set_xlim(-3.2, 3.2); ax.set_ylim(-(n - 1) * step - 0.8, 0.8); ax.axis("off")
-        pos = {nid: (0.0, -i * step) for i, nid in enumerate(order)}
+        if not edges:
+            print(f"[image] flowchart: no links read, joining steps in order. Source: {src[:300]!r}", flush=True)
+            edges = [(order[k], order[k + 1], "") for k in range(n - 1)]
+        idx = {nid: k for k, nid in enumerate(order)}
+        cycle = any(idx[b] < idx[a] for a, b, _ in edges) and n <= 8
+        if cycle:
+            # Steps that only feed in (nothing points to them, like "Sun's energy") sit outside the ring,
+            # next to the step they feed; the loop itself is the ring, in the order its links run.
+            has_in = {b for _, b, _ in edges}
+            feeders = [nid for nid in order if nid not in has_in]
+            nxt = {}
+            for a, b, _ in edges:
+                if a not in feeders:
+                    nxt.setdefault(a, b)
+            start_at = next((b for a, b, _ in edges if a in feeders and b not in feeders),
+                            next(nid for nid in order if nid not in feeders))
+            ring, cur = [], start_at
+            while cur and cur not in ring and cur not in feeders:
+                ring.append(cur); cur = nxt.get(cur)
+            ring += [nid for nid in order if nid not in ring and nid not in feeders]
+            m = len(ring)
+            R = 2.4 if m > 4 else 2.0
+            ang = {nid: math.pi / 2 - 2 * math.pi * k / m for k, nid in enumerate(ring)}
+            pos = {nid: (R * math.cos(a), R * math.sin(a)) for nid, a in ang.items()}
+            used = {}
+            for f in feeders:
+                target = next((b for a, b, _ in edges if a == f and b in ang), ring[0])
+                k = used.get(target, 0); used[target] = k + 1
+                a = ang[target] + (0.35 * k if k else 0)
+                r = R + 1.7 + 2.0 * abs(math.cos(a))      # a feeder at the side needs a box width more room
+                pos[f] = (r * math.cos(a), r * math.sin(a))
+            bw, bh = 2.3, 0.78
+            xs = [x for x, _ in pos.values()]; ys = [y for _, y in pos.values()]
+            fig, ax = plt.subplots(figsize=(8, 8 * (max(ys) - min(ys) + 2) / (max(xs) - min(xs) + 3)))
+            ax.set_xlim(min(xs) - bw / 2 - 0.4, max(xs) + bw / 2 + 0.4); ax.set_ylim(min(ys) - 0.9, max(ys) + 0.9)
+        else:
+            step = 1.3
+            pos = {nid: (0.0, -k * step) for k, nid in enumerate(order)}
+            fig, ax = plt.subplots(figsize=(6, max(3, n * step * 0.75)))
+            ax.set_xlim(-3.2, 3.2); ax.set_ylim(-(n - 1) * step - 0.8, 0.8)
+            bw, bh = 4.4, 0.76
+        ax.axis("off"); ax.set_aspect("equal" if cycle else "auto")
         for nid, (x0, y0) in pos.items():
-            text = "\n".join(_tw.wrap(labels[nid], 28)[:3])
-            ax.add_patch(FancyBboxPatch((x0 - 2.2, y0 - 0.38), 4.4, 0.76, boxstyle="round,pad=0.02,rounding_size=0.12",
-                                        fc="#eef6f7", ec="#0f5c63", lw=1.4))
-            ax.text(x0, y0, text, ha="center", va="center", fontsize=10, color="#102a2d")
+            text = "\n".join(_tw.wrap(labels[nid], 18 if cycle else 28)[:3])
+            ax.add_patch(FancyBboxPatch((x0 - bw / 2, y0 - bh / 2), bw, bh, boxstyle="round,pad=0.02,rounding_size=0.12",
+                                        fc="#eef6f7", ec="#0f5c63", lw=1.4, zorder=2))
+            ax.text(x0, y0, text, ha="center", va="center", fontsize=10, color="#102a2d", zorder=3)
+
+        def edge_point(x0, y0, x1, y1):
+            # where the line from a box centre towards (x1, y1) leaves the box
+            dx, dy = x1 - x0, y1 - y0
+            t = min((bw / 2 + 0.06) / abs(dx) if dx else 1e9, (bh / 2 + 0.06) / abs(dy) if dy else 1e9)
+            return x0 + dx * t, y0 + dy * t
         for a, b, lab in edges:
             (xa, ya), (xb, yb) = pos[a], pos[b]
-            down = order.index(b) > order.index(a)
-            adjacent = abs(order.index(b) - order.index(a)) == 1
-            start = (xa, ya - 0.38) if down else (xa + 2.2, ya)
-            end = (xb, yb + 0.38) if down else (xb + 2.2, yb)
-            style = "arc3" if (down and adjacent) else "arc3,rad=-0.5"
-            if down and not adjacent:
-                start, end = (xa + 2.2, ya), (xb + 2.2, yb)
-            ax.annotate("", xy=end, xytext=start,
-                        arrowprops=dict(arrowstyle="-|>", color="#0f5c63", lw=1.3, connectionstyle=style))
+            if cycle or abs(idx[b] - idx[a]) == 1 and idx[b] > idx[a]:
+                bend = "arc3,rad=-0.18" if cycle and a in ang and b in ang else "arc3"
+                start, end, style = edge_point(xa, ya, xb, yb), edge_point(xb, yb, xa, ya), bend
+            else:
+                start, end, style = (xa + bw / 2, ya), (xb + bw / 2, yb), "arc3,rad=-0.5"
+            ax.annotate("", xy=end, xytext=start, zorder=1,
+                        arrowprops=dict(arrowstyle="-|>", color="#0f5c63", lw=1.5, connectionstyle=style,
+                                        shrinkA=0, shrinkB=0))
             if lab:
-                ax.text((start[0] + end[0]) / 2 + 0.15, (start[1] + end[1]) / 2, lab, fontsize=8.5, color="#475569")
+                mx, my = (start[0] + end[0]) / 2, (start[1] + end[1]) / 2
+                level = abs(end[0] - start[0]) > abs(end[1] - start[1])
+                ax.text(mx if level else mx + 0.15, my + 0.22 if level else my, lab, fontsize=8.5, color="#475569",
+                        ha="center" if level else "left", va="bottom" if level else "center", zorder=3)
         fig.savefig(out_path, dpi=130, bbox_inches="tight", facecolor="white"); plt.close(fig)
         return True
     except Exception as exc:
-        print(f"[image] flowchart render failed: {exc}")
+        print(f"[image] flowchart render failed: {exc}", flush=True)
         return False
 
 
