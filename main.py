@@ -953,6 +953,8 @@ def classify_intent(message: str, has_document: bool = False, has_reply_context:
             "generate_lesson. Look for an actual instruction or question (create, make, "
             "write, give me, can you, how do I, what is). If there is no instruction and no "
             "question, the category is smalltalk or other.\n\n"
+            "Asking what a syllabus, teacher guide or student guide SAYS about a topic, or how a "
+            "topic should be taught or assessed, is a question: curriculum, not generate_*.\n\n"
             "Decide by the user's actual intent, not by keywords. Reply with one word."
             + context_note
         )
@@ -1285,8 +1287,12 @@ def _render_plot(spec: dict, out_path: str) -> bool:
         import numpy as np
         xmin = float(spec.get("xmin", -10)); xmax = float(spec.get("xmax", 10))
         x = np.linspace(xmin, xmax, 400)
-        expr = spec.get("expression", "x")
-        safe = {"x": x, "np": np, "sin": np.sin, "cos": np.cos, "tan": np.tan,
+        expr = str(spec.get("expression", "x")).replace("^", "**").strip()
+        # The expression comes from the model: allow only numbers, x, operators and the maths names below.
+        if len(expr) > 120 or "__" in expr or not re.fullmatch(r"[0-9x+\-*/(). ,a-z]*", expr) or \
+                set(re.findall(r"[a-z]+", expr)) - {"x", "sin", "cos", "tan", "exp", "log", "sqrt", "pi", "abs", "e"}:
+            raise ValueError(f"expression not allowed: {expr[:60]}")
+        safe = {"e": np.e, "x": x, "np": np, "sin": np.sin, "cos": np.cos, "tan": np.tan,
                 "exp": np.exp, "log": np.log, "sqrt": np.sqrt, "pi": np.pi, "abs": np.abs}
         y = eval(expr, {"__builtins__": {}}, safe)
         fig, ax = plt.subplots(figsize=(8, 6))
@@ -1311,7 +1317,65 @@ def _render_flow(mermaid_src: str, out_path: str) -> bool:
         os.unlink(mmd)
         return True
     except Exception as exc:
-        print(f"[image] flow render failed (mmdc installed?): {exc}")
+        print(f"[image] mmdc unavailable ({type(exc).__name__}); drawing the flowchart with matplotlib")
+        return _render_flow_matplotlib(mermaid_src, out_path)
+
+
+def _render_flow_matplotlib(mermaid_src: str, out_path: str) -> bool:
+    """A flowchart from simple Mermaid ("A[Start] --> B[Next]", optional |label|), drawn with matplotlib.
+    Needs no Node or mmdc, so it works on a school node offline. Boxes go top to bottom in first-seen order."""
+    try:
+        from matplotlib.patches import FancyBboxPatch
+        import textwrap as _tw
+        labels, order, edges = {}, [], []
+        node = r"([A-Za-z0-9_]+)\s*(?:\[\(?\s*\"?([^\]\)\"]+?)\"?\s*\)?\]|\(\(?\s*\"?([^)\"]+?)\"?\s*\)?\)|\{\s*\"?([^}\"]+?)\"?\s*\})?"
+        def see(m_id, *texts):
+            text = next((t for t in texts if t), None)
+            if m_id not in labels:
+                order.append(m_id); labels[m_id] = text or m_id
+            elif text:
+                labels[m_id] = text
+        for line in (mermaid_src or "").splitlines():
+            line = line.strip().rstrip(";")
+            if not line or line.lower().startswith(("graph", "flowchart", "%%", "style", "classdef", "class ")):
+                continue
+            parts = re.split(r"\s*-+\.?-*>\s*(?:\|([^|]*)\|\s*)?|\s*==+>\s*", line)
+            ids = []
+            for k in range(0, len(parts), 2):
+                m = re.match(node, (parts[k] or "").strip())
+                if m:
+                    see(m.group(1), m.group(2), m.group(3), m.group(4)); ids.append(m.group(1))
+            for k in range(len(ids) - 1):
+                lab = parts[2 * k + 1] if 2 * k + 1 < len(parts) else None
+                edges.append((ids[k], ids[k + 1], (lab or "").strip()))
+        if len(order) < 2 or len(order) > 14:
+            return False
+        n = len(order); step = 1.3
+        fig, ax = plt.subplots(figsize=(6, max(3, n * step * 0.75)))
+        ax.set_xlim(-3.2, 3.2); ax.set_ylim(-(n - 1) * step - 0.8, 0.8); ax.axis("off")
+        pos = {nid: (0.0, -i * step) for i, nid in enumerate(order)}
+        for nid, (x0, y0) in pos.items():
+            text = "\n".join(_tw.wrap(labels[nid], 28)[:3])
+            ax.add_patch(FancyBboxPatch((x0 - 2.2, y0 - 0.38), 4.4, 0.76, boxstyle="round,pad=0.02,rounding_size=0.12",
+                                        fc="#eef6f7", ec="#0f5c63", lw=1.4))
+            ax.text(x0, y0, text, ha="center", va="center", fontsize=10, color="#102a2d")
+        for a, b, lab in edges:
+            (xa, ya), (xb, yb) = pos[a], pos[b]
+            down = order.index(b) > order.index(a)
+            adjacent = abs(order.index(b) - order.index(a)) == 1
+            start = (xa, ya - 0.38) if down else (xa + 2.2, ya)
+            end = (xb, yb + 0.38) if down else (xb + 2.2, yb)
+            style = "arc3" if (down and adjacent) else "arc3,rad=-0.5"
+            if down and not adjacent:
+                start, end = (xa + 2.2, ya), (xb + 2.2, yb)
+            ax.annotate("", xy=end, xytext=start,
+                        arrowprops=dict(arrowstyle="-|>", color="#0f5c63", lw=1.3, connectionstyle=style))
+            if lab:
+                ax.text((start[0] + end[0]) / 2 + 0.15, (start[1] + end[1]) / 2, lab, fontsize=8.5, color="#475569")
+        fig.savefig(out_path, dpi=130, bbox_inches="tight", facecolor="white"); plt.close(fig)
+        return True
+    except Exception as exc:
+        print(f"[image] flowchart render failed: {exc}")
         return False
 
 
@@ -5801,11 +5865,12 @@ async def chat_endpoint(request: ChatRequest):
             new_intent = "document_or_reply" if (reply_ctx or doc_context) else "curriculum"
             print(f"[intent] generate_lesson not explicit -> {new_intent}")
             intent = new_intent
-        # Same principle for questions: only generate a quiz when explicitly asked.
-        if intent == "generate_questions" and not _is_question_request(search_message.lower()) \
-                and (reply_ctx or doc_context):
-            print("[intent] generate_questions not explicit -> document_or_reply")
-            intent = "document_or_reply"
+        # Same principle for questions: only generate a quiz when explicitly asked. "What does the Teacher
+        # Guide say about teaching this topic?" was turned into a quiz: it asks ABOUT teaching material.
+        if intent == "generate_questions" and not _is_question_request(search_message.lower()):
+            new_intent = "document_or_reply" if (reply_ctx or doc_context) else "curriculum"
+            print(f"[intent] generate_questions not explicit -> {new_intent}")
+            intent = new_intent
         # ---- DOCUMENT / QUOTED-REPLY QUESTIONS ----
         if intent == "document_or_reply":
             mark_agent(learner_agent(), "uploaded document or link")
@@ -6120,11 +6185,36 @@ def _generate_lesson_and_finish(message, access_role, source_text, topic, lower_
     pdf_url = build_answer_pdf(answer, "lesson") if "pdf" in lower_msg else None
     return _finish(answer, pdf_url=pdf_url)
 
+def _exact_science_image(subject: str, session_id: str, _finish):
+    """Graphs, flowcharts, molecules and reactions are drawn here, exactly, with no image server:
+    they work on a school node and offline. Returns a reply, or None when the request needs an AI image."""
+    ctx = ""
+    try:
+        hit = retrieve_curriculum_context(subject, parse_lesson_request_scope(subject))
+        if hit:
+            ctx = hit.get("context", "")
+    except Exception:
+        pass
+    ts = datetime.datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    filename = f"image_{ts}.png"
+    out = render_science_image(subject, os.path.join(IMAGE_OUTPUT_DIR, filename), ctx)
+    print(f"[image] engine={out.get('engine')} ready={out.get('ready')}")
+    if not out.get("ready"):
+        return None
+    IMAGE_STATUS[ts] = "ready"
+    mark_agent(CONTENT_MEDIA, f"{out.get('engine')} diagram")
+    return _finish(f"Here is the {out.get('caption') or 'diagram'}.", image_url=f"/assets/{filename}", image_id=ts)
+
+
 def _handle_image_generation(request, session_id, pending_image_request, lower_msg, _finish):
+    if not pending_image_request:
+        exact = _exact_science_image(request.message, session_id, _finish)
+        if exact is not None:
+            return exact
     if not (IMAGE_RUNTIME_AVAILABLE and IMAGE_FEATURE_ENABLED):
         SESSION_PENDING_IMAGE.pop(session_id, None)
-        return _finish("Image generation isn't available on this server. I can describe the diagram "
-                       "in words instead: tell me what it should show.")
+        return _finish("Drawing pictures isn't available on this server. I can draw graphs, flowcharts, "
+                       "molecules and reactions, or describe this one in words: tell me what it should show.")
 
     if pending_image_request:
         SESSION_PENDING_IMAGE.pop(session_id, None)

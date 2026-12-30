@@ -500,8 +500,8 @@
 .history-modal {
     width: 100%;
     height: 100%;
-    max-width: 780px;
-    max-height: 560px;
+    max-width: 1040px;
+    max-height: min(760px, 92vh);
     background: #fff;
     border-radius: 20px;
     box-shadow: 0 30px 70px -15px rgba(0, 0, 0, 0.45);
@@ -521,7 +521,7 @@
 .history-modal-body {
     flex: 1;
     display: grid;
-    grid-template-columns: 240px minmax(0, 1fr);
+    grid-template-columns: 310px minmax(0, 1fr);
     min-height: 0;
 }
 .history-left {
@@ -531,7 +531,7 @@
     min-height: 0;
 }
 .history-right {
-    padding: 16px;
+    padding: 20px 22px;
     overflow-y: auto;
     min-height: 0;
     background: #fff;
@@ -1046,6 +1046,32 @@
     font-size: 12.5px; max-width: 100%;
 }
 .user-attachment span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-session-btn {
+    display: block; width: 100%; text-align: left; padding: 12px 14px; border-radius: 14px;
+    border: 1px solid #e2e8f0; background: #fff; transition: background .15s, border-color .15s, box-shadow .15s;
+}
+.history-session-btn:hover { background: #f8fafc; border-color: #c7d2fe; }
+.history-session-btn.active { background: #eef2ff; border-color: #6366f1; box-shadow: 0 0 0 1px #6366f1 inset; }
+.history-session-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.history-session-name { font-size: 14px; font-weight: 600; color: #0f172a; }
+.history-session-count { flex-shrink: 0; font-size: 11px; font-weight: 600; color: #475569; background: #f1f5f9;
+    border-radius: 999px; padding: 2px 9px; }
+.history-session-snippet { margin-top: 6px; font-size: 12.5px; line-height: 1.45; color: #334155;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.history-session-time { margin-top: 8px; font-size: 11.5px; color: #64748b; }
+#history-session-list { display: flex; flex-direction: column; gap: 10px; }
+#history-session-detail { display: flex; flex-direction: column; gap: 16px; }
+#history-session-detail.hidden { display: none; }
+@media (max-width: 720px) {
+    .history-modal-body { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
+    .history-left { border-right: none; border-bottom: 1px solid #e2e8f0; max-height: 40vh; }
+}
+.user-quote {
+    display: flex; align-items: flex-start; gap: 8px; margin-bottom: 6px; padding: 6px 10px;
+    border-left: 3px solid rgba(255, 255, 255, 0.55); border-radius: 8px; background: rgba(255, 255, 255, 0.12);
+    font-size: 12.5px; line-height: 1.4; opacity: 0.92;
+}
+.user-quote i { margin-top: 2px; }
 </style>
 </head>
 <body class="font-sans" style="background:transparent;">
@@ -1502,10 +1528,21 @@ function escapeHtml(str) {
         .replace(/'/g, '&#39;');
 }
 
+// Saved times are UTC (timestamp_utc) and arrive without a zone ("2026-12-29T10:57:00"), which a browser
+// reads as its own local time. Read them as UTC and show them in Papua New Guinea time.
+const NEXA_TIME_ZONE = 'Pacific/Port_Moresby';
 function formatHistoryTimestamp(timestamp) {
     if (!timestamp) return 'Unknown time';
-    const parsed = new Date(timestamp);
-    return Number.isNaN(parsed.getTime()) ? timestamp : parsed.toLocaleString();
+    let value = String(timestamp).trim().replace(' ', 'T');
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(value)) value += 'Z';
+    const parsed = new Date(value);
+    if (Number.isNaN(parsed.getTime())) return timestamp;
+    try {
+        return parsed.toLocaleString('en-GB', { timeZone: NEXA_TIME_ZONE, day: 'numeric', month: 'short',
+            year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }) + ' PNG';
+    } catch (e) {
+        return parsed.toLocaleString();
+    }
 }
 
 function setHistorySearchStatus(message) {
@@ -1762,16 +1799,15 @@ function renderHistorySessions(sessions, emptyMessage = 'No saved sessions found
             button.classList.add('active');
         }
 
+        const count = Number(session.message_count || 0);
+        button.title = session.session_id;
         button.innerHTML = `
-            <div class="flex items-start justify-between gap-3">
-                <div class="min-w-0">
-                    <div class="text-sm font-semibold text-slate-900 truncate">Session ${sessions.length - index}</div>
-                    <div class="text-xs text-slate-500 mt-1 break-all">${escapeHtml(session.session_id)}</div>
-                </div>
-                <span class="shrink-0 rounded-full bg-slate-100 px-2 py-1 text-[11px] font-semibold text-slate-600">${Number(session.message_count || 0)} logs</span>
+            <div class="history-session-top">
+                <span class="history-session-name">Session ${sessions.length - index}</span>
+                <span class="history-session-count">${count} ${count === 1 ? 'message' : 'messages'}</span>
             </div>
-            <div class="history-session-snippet mt-2 text-[11px] text-slate-500 ${session.snippet ? '' : 'hidden'}">${escapeHtml(session.snippet || '')}</div>
-            <div class="mt-2 text-xs text-slate-500">Last active ${escapeHtml(formatHistoryTimestamp(session.last_activity))}</div>
+            ${session.snippet ? `<div class="history-session-snippet">${escapeHtml(session.snippet)}</div>` : ''}
+            <div class="history-session-time"><i class="fa-regular fa-clock"></i> ${escapeHtml(formatHistoryTimestamp(session.last_activity))}</div>
         `;
 
         button.addEventListener('click', () => loadHistorySession(session.session_id));
@@ -2355,9 +2391,27 @@ function getResponseDisclaimerState(text) {
 
 function renderDisclaimerBanner(disclaimerText) { return ''; }
 
+// Maths is set aside before Markdown runs, then put back untouched for KaTeX. Otherwise Markdown reads
+// the _ and * inside an equation as italics, adds line breaks inside $$...$$, and KaTeX no longer finds it.
+function protectMath(text) {
+    const store = [];
+    const put = (m) => { store.push(m); return `@@NEXAMATH${store.length - 1}@@`; };
+    const out = (text || '')
+        .replace(/\$\$[\s\S]+?\$\$/g, m => '\n\n' + put(m) + '\n\n')
+        .replace(/\\\[[\s\S]+?\\\]/g, m => '\n\n' + put(m) + '\n\n')
+        .replace(/\\\([\s\S]+?\\\)/g, put)
+        .replace(/(^|[^\\$])\$(?![\s$])([^$\n]+?)\$(?!\d)/g, (m, pre, inner) => pre + put('$' + inner + '$'));
+    return { text: out, store };
+}
+
+function restoreMath(html, store) {
+    return html.replace(/@@NEXAMATH(\d+)@@/g, (m, i) => escapeHtml(store[Number(i)] || ''));
+}
+
 function renderMarkdown(text) {
     const { bodyText } = getResponseDisclaimerState(text);
-    const parsed = marked.parse(bodyText, { breaks: true, gfm: true });
+    const math = protectMath(bodyText);
+    const parsed = restoreMath(marked.parse(math.text, { breaks: true, gfm: true }), math.store);
     const withSourceButtons = parsed.replace(
         /<p>(?:<strong>)?Source:(?:<\/strong>)?\s*(?:<a href="([^"]+)"[^>]*>[^<]*<\/a>|(https?:\/\/[^\s<]+))<\/p>/gi,
         (_, anchorUrl, plainUrl) => {
@@ -2406,6 +2460,7 @@ function addMessage(text, isUser, fileUrl = null, isPdf = false, pairId = null, 
     if (isUser) {
         div.innerHTML = `
             <div class="user-message" ${pairId ? `data-pair-id="${pairId}"` : ''}>
+                ${logMeta && logMeta.quote ? `<div class="user-quote" title="Replying to this NEXA answer"><i class="fa-solid fa-reply"></i><span>${escapeHtml(logMeta.quote.length > 180 ? logMeta.quote.slice(0, 180).trim() + '…' : logMeta.quote)}</span></div>` : ''}
                 ${logMeta && logMeta.attachment ? `<div class="user-attachment" title="Attached document"><i class="fa-solid fa-file-lines"></i><span>${escapeHtml(logMeta.attachment)}</span></div>` : ''}
 		<span class="user-text">${escapeHtml(safeText)}</span>
                 <div class="message-actions">
@@ -2865,7 +2920,10 @@ async function sendMessage() {
     let logId = `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
     const clientLogId = logId;
     const timestamp = getInternationalTimestamp();
-    addMessage(text, true, null, false, pairId, stagedFileName ? { attachment: stagedFileName } : null);
+    const userMeta = {};
+    if (stagedFileName) userMeta.attachment = stagedFileName;
+    if (replyContext) userMeta.quote = replyContext;
+    addMessage(text, true, null, false, pairId, Object.keys(userMeta).length ? userMeta : null);
     pushChatLog({
         log_id: logId,
         session_id: sessionId,

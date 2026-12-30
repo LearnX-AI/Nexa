@@ -417,6 +417,18 @@
       "v1": null,
       "note": "Uploaded documents and read web pages, newest first, so a new upload is not cut off by an earlier link. In v1 uploads are per-request inputs to the agent run.",
       "milestone": "M5"
+    },
+    "_render_flow_matplotlib": {
+      "decision": "refactor",
+      "v1": null,
+      "note": "Flowcharts without Node/mmdc, so a school node draws them offline (Content & Media Agent).",
+      "milestone": "M5"
+    },
+    "_exact_science_image": {
+      "decision": "refactor",
+      "v1": null,
+      "note": "Graphs, flowcharts, molecules and reactions drawn exactly before any AI image; works with NEXA_IMAGES=off (Content & Media Agent).",
+      "milestone": "M5"
     }
   },
   "session_state": {
