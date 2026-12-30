@@ -91,13 +91,28 @@ _SCIENCE_IMAGE_SYSTEM = (
     "JSON, no prose. Pick the engine that renders the topic ACCURATELY:\n\n"
     "- \"molecule\": a chemistry structure/bonding topic. Fields: smiles (valid SMILES), caption. "
     "Examples: water=O, ethanol=CCO, ethene(C=C double bond)=C=C, CO2=O=C=O, methane=C, "
-    "ammonia=N, benzene=c1ccccc1, glucose=OCC1OC(O)C(O)C(O)C1O.\n"
+    "ammonia=N, benzene=c1ccccc1. Give stereochemistry where it matters: "
+    "beta-D-glucose=OC[C@H]1O[C@@H](O)[C@H](O)[C@@H](O)[C@@H]1O, "
+    "alpha-D-glucose=OC[C@H]1O[C@H](O)[C@H](O)[C@@H](O)[C@@H]1O (use beta unless alpha is asked). "
+    "Set \"all_atoms\": true when the request asks for all atoms, hydrogens, or the full "
+    "structural/displayed formula.\n"
     "- \"reaction\": a chemical reaction. Fields: reaction_smiles (reactants>>products), caption. "
     "Example combustion of methane: C.O=O>>O=C=O.O\n"
     "- \"plot\": a physics/math graph. Fields: plot = {title, xlabel, ylabel, expression "
     "(numpy in x, e.g. 'x**2' or 'sin(x)'), xmin, xmax}.\n"
     "- \"flow\": a process/cycle/steps diagram (nitrogen cycle, respiration, food chain). "
-    "Fields: mermaid (a valid Mermaid 'flowchart TD' block), caption.\n"
+    "Fields: mermaid (a valid Mermaid 'flowchart TD' block), caption. Mermaid rules: one link per "
+    "line written exactly as A[Text] --> B[Text]; optional label as A -->|process| B; no styles. "
+    "For a natural cycle: use the standard textbook stages in order, put the NAME OF THE PROCESS on "
+    "each link, and close the loop with a link from the last stage back to the first. Be "
+    "scientifically exact, for example: nitrogen cycle = N2 in air -->|nitrogen fixation| ammonium -->|"
+    "nitrification| nitrite then nitrate -->|assimilation| plant proteins -->|feeding| animal proteins "
+    "-->|death, waste and ammonification| ammonium; nitrate -->|denitrification| N2 (denitrifying "
+    "bacteria turn NITRATE, not ammonia, back into N2). Carbon cycle = CO2 in air -->|photosynthesis| "
+    "plants -->|feeding| animals; plants and animals -->|respiration| CO2; dead matter -->|decomposition| "
+    "CO2; fossil fuels -->|combustion| CO2. Water cycle = evaporation, condensation, precipitation, "
+    "collection (runoff and infiltration), back to evaporation; transpiration from plants feeds "
+    "water vapour.\n"
     "- \"diffusion\": anything with NO exact renderer — biology anatomy (cell, heart, organs), "
     "real-world scenes, apparatus, ecosystems. Field: caption.\n\n"
     "Return {\"engine\": \"...\", ...fields...}. Base facts on standard curriculum; be exact. "
@@ -879,7 +894,9 @@ def infer_topic_from_history(session_id: str) -> str:
     return ""
 
 
-def _render_molecule(smiles: str, caption: str, out_path: str) -> bool:
+def _render_molecule(smiles: str, caption: str, out_path: str, all_atoms: bool = False) -> bool:
+    """A structure from SMILES. Skeletal formula by default; with all_atoms every C and H is drawn
+    (the full structural formula students meet in class). Stereo bonds are drawn as wedges."""
     try:
         from rdkit import Chem
         from rdkit.Chem.Draw import rdMolDraw2D
@@ -887,7 +904,17 @@ def _render_molecule(smiles: str, caption: str, out_path: str) -> bool:
         if mol is None:
             print(f"[image] invalid SMILES {smiles!r}")
             return False
-        d = rdMolDraw2D.MolDraw2DCairo(800, 600)
+        if all_atoms:
+            mol = Chem.AddHs(mol)
+        d = rdMolDraw2D.MolDraw2DCairo(800, 640)
+        opts = d.drawOptions()
+        opts.legendFontSize = 30
+        opts.legendFraction = 0.12
+        if all_atoms:
+            opts.explicitMethyl = True
+            for atom in mol.GetAtoms():
+                if atom.GetSymbol() == "C":
+                    opts.atomLabels[atom.GetIdx()] = "C"
         rdMolDraw2D.PrepareAndDrawMolecule(d, mol, legend=caption or "")
         d.FinishDrawing()
         with open(out_path, "wb") as f:
@@ -1309,7 +1336,11 @@ def _render_plot(spec: dict, out_path: str) -> bool:
         return False
 
 
-def _render_flow(mermaid_src: str, out_path: str) -> bool:
+def _render_flow(mermaid_src: str, out_path: str, cycle: bool = False) -> bool:
+    """Our own drawer first, so every server draws the same way (cycles as rings, closed loops,
+    chemical subscripts); mmdc only if it cannot read the source."""
+    if _render_flow_matplotlib(mermaid_src, out_path, cycle=cycle):
+        return True
     try:
         import subprocess, tempfile
         with tempfile.NamedTemporaryFile("w", suffix=".mmd", delete=False) as f:
@@ -1319,11 +1350,28 @@ def _render_flow(mermaid_src: str, out_path: str) -> bool:
         os.unlink(mmd)
         return True
     except Exception as exc:
-        print(f"[image] mmdc unavailable ({type(exc).__name__}); drawing the flowchart with matplotlib")
-        return _render_flow_matplotlib(mermaid_src, out_path)
+        print(f"[image] mmdc unavailable ({type(exc).__name__}); flowchart not drawn", flush=True)
+        return False
 
 
-def _render_flow_matplotlib(mermaid_src: str, out_path: str) -> bool:
+_ELEMENTS = set("H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Fe Cu Zn Mn Co Ni Ag Au Pb Sn Hg Br I Ba Sr Cr".split())
+_SUB = str.maketrans("0123456789", "\u2080\u2081\u2082\u2083\u2084\u2085\u2086\u2087\u2088\u2089")
+
+
+def chem_subscripts(text: str) -> str:
+    """N2 -> N\u2082, NH3 -> NH\u2083, C6H12O6 -> C\u2086H\u2081\u2082O\u2086, NO3- -> NO\u2083\u207b, NH4+ -> NH\u2084\u207a.
+    Only words made entirely of element symbols and counts change, so 'Grade 12' or 'Step 2' do not."""
+    def fix(m):
+        word, charge = m.group(1), m.group(2) or ""
+        parts = re.findall(r"([A-Z][a-z]?)(\d*)", word)
+        if "".join(a + b for a, b in parts) != word or not any(b for _, b in parts) \
+                or any(a not in _ELEMENTS for a, _ in parts):
+            return m.group(0)
+        return word.translate(_SUB) + {"+": "\u207a", "-": "\u207b"}.get(charge, "")
+    return re.sub(r"\b((?:[A-Z][a-z]?\d*){1,8})([+-](?=[\s,.;)]|$))?", fix, text or "")
+
+
+def _render_flow_matplotlib(mermaid_src: str, out_path: str, cycle: bool = False) -> bool:
     """A flowchart from simple Mermaid, drawn with matplotlib (no Node or mmdc, so it works on a school
     node offline). Reads --> , --- , -.-> , ==> , -- text --> and |label| links, and ; between statements.
     A cycle (a link back to an earlier step, as in the water cycle) is drawn as a ring; otherwise the
@@ -1333,8 +1381,20 @@ def _render_flow_matplotlib(mermaid_src: str, out_path: str) -> bool:
         from matplotlib.patches import FancyBboxPatch
         import textwrap as _tw
         labels, order, edges = {}, [], []
-        node = (r"([A-Za-z0-9_]+)\s*(?:\[+\(?\s*\"?([^\]\)\"]+?)\"?\s*\)?\]+|\(+\s*\"?([^)\"]+?)\"?\s*\)+"
-                r"|\{+\s*\"?([^}\"]+?)\"?\s*\}+|>\s*\"?([^\]\"]+?)\"?\s*\])?")
+        mirror = {"[": "]", "(": ")", "{": "}", ">": "]"}
+
+        def parse_node(token):
+            # id, then an optional shape: [..] (..) ((..)) {..} >..] [(..)] ([..]). The closing marks
+            # mirror the opening ones, so brackets inside a label survive: "ammonia (NH3)".
+            m = re.match(r"^([A-Za-z0-9_]+)\s*([\[\(\{>]*)(.*)$", token.strip())
+            if not m:
+                return None, None
+            nid, opener, rest = m.group(1), m.group(2), m.group(3).strip()
+            if not opener:
+                return nid, None
+            closer = "".join(mirror[c] for c in reversed(opener))
+            body = rest[:-len(closer)] if rest.endswith(closer) else rest.rstrip("])}")
+            return nid, body.strip().strip('"').strip() or None
         # -> and ->> are not flowchart Mermaid, but the model writes them (core, 30 Dec): read them too.
         link = r"\s*(?:--\s*([^-|>]+?)\s*-->|-\.+-?>|==+>|-+>>?|---+|-\.-+)\s*(?:\|([^|]*)\|\s*)?"
 
@@ -1359,9 +1419,9 @@ def _render_flow_matplotlib(mermaid_src: str, out_path: str) -> bool:
             # re.split with two groups: [node, mid_text, pipe_label, node, ...]
             ids = []
             for k in range(0, len(pieces), 3):
-                m = re.match(node, (pieces[k] or "").strip())
-                if m and m.group(1):
-                    see(m.group(1), m.group(2), m.group(3), m.group(4), m.group(5)); ids.append(m.group(1))
+                nid, text = parse_node(pieces[k] or "")
+                if nid:
+                    see(nid, text); ids.append(nid)
             if ids:
                 last_id = ids[-1]
             for k in range(len(ids) - 1):
@@ -1375,6 +1435,12 @@ def _render_flow_matplotlib(mermaid_src: str, out_path: str) -> bool:
             print(f"[image] flowchart: no links read, joining steps in order. Source: {src[:300]!r}", flush=True)
             edges = [(order[k], order[k + 1], "") for k in range(n - 1)]
         idx = {nid: k for k, nid in enumerate(order)}
+        # A cycle that was asked for but not closed (no link back to an earlier step): close it from the
+        # last stage back to the first, so it is drawn as a ring (core, 30 Dec: the nitrogen cycle).
+        if cycle and not any(idx[b] < idx[a] for a, b, _ in edges) and n >= 3:
+            edges.append((order[-1], order[0], ""))
+        labels = {k: chem_subscripts(v) for k, v in labels.items()}
+        edges = [(a, b, chem_subscripts(lab)) for a, b, lab in edges]
         cycle = any(idx[b] < idx[a] for a, b, _ in edges) and n <= 8
         if cycle:
             # Steps that only feed in (nothing points to them, like "Sun's energy") sit outside the ring,
@@ -1392,20 +1458,26 @@ def _render_flow_matplotlib(mermaid_src: str, out_path: str) -> bool:
                 ring.append(cur); cur = nxt.get(cur)
             ring += [nid for nid in order if nid not in ring and nid not in feeders]
             m = len(ring)
-            R = 2.4 if m > 4 else 2.0
+            # The ring grows with the number of stages (an ellipse, wider than tall, as the boxes are)
+            # so neighbouring boxes never overlap: 4 stages ~2.1, 7 stages ~3.4.
+            R = max(2.1, 0.5 * m)
+            Rx, Ry = R * 1.35, R
             ang = {nid: math.pi / 2 - 2 * math.pi * k / m for k, nid in enumerate(ring)}
-            pos = {nid: (R * math.cos(a), R * math.sin(a)) for nid, a in ang.items()}
+            pos = {nid: (Rx * math.cos(a), Ry * math.sin(a)) for nid, a in ang.items()}
             used = {}
             for f in feeders:
                 target = next((b for a, b, _ in edges if a == f and b in ang), ring[0])
                 k = used.get(target, 0); used[target] = k + 1
                 a = ang[target] + (0.35 * k if k else 0)
-                r = R + 1.7 + 2.0 * abs(math.cos(a))      # a feeder at the side needs a box width more room
-                pos[f] = (r * math.cos(a), r * math.sin(a))
-            bw, bh = 2.3, 0.78
+                pos[f] = ((Rx + 1.6 + 1.4 * abs(math.cos(a))) * math.cos(a), (Ry + 1.5) * math.sin(a))
+            bw = 2.5
+            bh = 0.34 + 0.27 * max(min(len(_tw.wrap(labels[nid], 18)), 3) for nid in pos)
             xs = [x for x, _ in pos.values()]; ys = [y for _, y in pos.values()]
-            fig, ax = plt.subplots(figsize=(8, 8 * (max(ys) - min(ys) + 2) / (max(xs) - min(xs) + 3)))
-            ax.set_xlim(min(xs) - bw / 2 - 0.4, max(xs) + bw / 2 + 0.4); ax.set_ylim(min(ys) - 0.9, max(ys) + 0.9)
+            x0, x1 = min(xs) - bw / 2 - 0.4, max(xs) + bw / 2 + 0.4
+            y0, y1 = min(ys) - bh / 2 - 0.5, max(ys) + bh / 2 + 0.5
+            # 0.72 inch per unit: a 2.5-unit box holds a 20-character line at 10 pt
+            fig, ax = plt.subplots(figsize=((x1 - x0) * 0.72, (y1 - y0) * 0.72))
+            ax.set_xlim(x0, x1); ax.set_ylim(y0, y1)
         else:
             step = 1.3
             pos = {nid: (0.0, -k * step) for k, nid in enumerate(order)}
@@ -1462,13 +1534,15 @@ def render_science_image(subject: str, out_path: str, ctx: str = "") -> dict:
 
     ok = False
     if engine == "molecule":
-        ok = _render_molecule(spec.get("smiles", ""), caption, out_path)
+        all_atoms = bool(spec.get("all_atoms")) or bool(re.search(
+            r"\b(all (the )?atoms|hydrogens?|full structural|displayed formula|structural formula)\b", subject, re.I))
+        ok = _render_molecule(spec.get("smiles", ""), caption, out_path, all_atoms)
     elif engine == "reaction":
         ok = _render_reaction(spec.get("reaction_smiles", ""), out_path)
     elif engine == "plot":
         ok = _render_plot(spec.get("plot", spec), out_path)
     elif engine == "flow":
-        ok = _render_flow(spec.get("mermaid", ""), out_path)
+        ok = _render_flow(spec.get("mermaid", ""), out_path, cycle=bool(re.search(r"\bcycle\b", subject, re.I)))
 
     if ok:
         return {"ready": True, "engine": engine, "caption": caption}
