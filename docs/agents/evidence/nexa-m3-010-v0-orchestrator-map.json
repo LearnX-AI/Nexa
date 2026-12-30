@@ -429,6 +429,12 @@
       "v1": null,
       "note": "Graphs, flowcharts, molecules and reactions drawn exactly before any AI image; works with NEXA_IMAGES=off (Content & Media Agent).",
       "milestone": "M5"
+    },
+    "chem_subscripts": {
+      "decision": "refactor",
+      "v1": null,
+      "note": "Chemical formulas in diagram labels with subscripts and charges (N2 -> N₂, NO3- -> NO₃⁻); Content & Media Agent.",
+      "milestone": "M5"
     }
   },
   "session_state": {
