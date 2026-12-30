@@ -210,7 +210,9 @@ def classify_science_image(subject: str, ctx: str = "") -> dict:
         ])
         raw = (resp.content if hasattr(resp, "content") else str(resp)).strip()
         raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw).strip()
-        spec = json.loads(raw)
+        # strict=False: the model often puts real line breaks inside the Mermaid string, which strict JSON
+        # refuses ("Invalid control character", core 30 Dec: the carbon cycle went to the image server).
+        spec = json.loads(raw, strict=False)
         print(f"[image] engine={spec.get('engine')}", flush=True)
         return spec
     except Exception as exc:
@@ -1333,7 +1335,8 @@ def _render_flow_matplotlib(mermaid_src: str, out_path: str) -> bool:
         labels, order, edges = {}, [], []
         node = (r"([A-Za-z0-9_]+)\s*(?:\[+\(?\s*\"?([^\]\)\"]+?)\"?\s*\)?\]+|\(+\s*\"?([^)\"]+?)\"?\s*\)+"
                 r"|\{+\s*\"?([^}\"]+?)\"?\s*\}+|>\s*\"?([^\]\"]+?)\"?\s*\])?")
-        link = r"\s*(?:--\s*([^-|>]+?)\s*-->|-\.+-?>|==+>|--+>|---+|-\.-+)\s*(?:\|([^|]*)\|\s*)?"
+        # -> and ->> are not flowchart Mermaid, but the model writes them (core, 30 Dec): read them too.
+        link = r"\s*(?:--\s*([^-|>]+?)\s*-->|-\.+-?>|==+>|-+>>?|---+|-\.-+)\s*(?:\|([^|]*)\|\s*)?"
 
         def see(nid, *texts):
             text = next((t for t in texts if t), None)
@@ -1343,8 +1346,12 @@ def _render_flow_matplotlib(mermaid_src: str, out_path: str) -> bool:
                 labels[nid] = text.strip()
 
         src = (mermaid_src or "").replace("```mermaid", "").replace("```", "")
+        last_id = None
         for line in re.split(r"[\n;]", src):
             line = line.strip()
+            # A link that starts its own line continues from the step on the line before.
+            if last_id and re.match(r"^(?:-|=|\.)+>?", line) and not line.startswith("%%"):
+                line = f"{last_id} {line}"
             if not line or line.lower().startswith(("graph", "flowchart", "%%", "style", "classdef", "class ",
                                                      "linkstyle", "subgraph", "end", "direction")):
                 continue
@@ -1355,6 +1362,8 @@ def _render_flow_matplotlib(mermaid_src: str, out_path: str) -> bool:
                 m = re.match(node, (pieces[k] or "").strip())
                 if m and m.group(1):
                     see(m.group(1), m.group(2), m.group(3), m.group(4), m.group(5)); ids.append(m.group(1))
+            if ids:
+                last_id = ids[-1]
             for k in range(len(ids) - 1):
                 lab = (pieces[3 * k + 1] or pieces[3 * k + 2] or "") if 3 * k + 2 < len(pieces) else ""
                 edges.append((ids[k], ids[k + 1], lab.strip()))
