@@ -104,15 +104,18 @@ _SCIENCE_IMAGE_SYSTEM = (
     "Fields: mermaid (a valid Mermaid 'flowchart TD' block), caption. Mermaid rules: one link per "
     "line written exactly as A[Text] --> B[Text]; optional label as A -->|process| B; no styles. "
     "For a natural cycle: use the standard textbook stages in order, put the NAME OF THE PROCESS on "
-    "each link, and close the loop with a link from the last stage back to the first. Be "
+    "each link, and close the loop with a link from the last stage back to the first. A link's label "
+    "says what moves matter FROM the stage before TO the stage after; it never describes either stage "
+    "itself. Every step must be linked to the cycle: no step may stand alone. Be "
     "scientifically exact, for example: nitrogen cycle = N2 in air -->|nitrogen fixation| ammonium -->|"
     "nitrification| nitrite then nitrate -->|assimilation| plant proteins -->|feeding| animal proteins "
     "-->|death, waste and ammonification| ammonium; nitrate -->|denitrification| N2 (denitrifying "
     "bacteria turn NITRATE, not ammonia, back into N2). Carbon cycle = CO2 in air -->|photosynthesis| "
     "plants -->|feeding| animals; plants and animals -->|respiration| CO2; dead matter -->|decomposition| "
-    "CO2; fossil fuels -->|combustion| CO2. Water cycle = evaporation, condensation, precipitation, "
-    "collection (runoff and infiltration), back to evaporation; transpiration from plants feeds "
-    "water vapour.\n"
+    "CO2; fossil fuels -->|combustion| CO2. Water cycle, exactly: A[Water in oceans, lakes and rivers] "
+    "-->|evaporation: Sun heats the water| B[Water vapour in the air]; B -->|condensation: vapour cools| "
+    "C[Clouds]; C -->|precipitation: rain, snow, hail| D[Water on land]; D -->|runoff and "
+    "infiltration| A; P[Plants] -->|transpiration| B.\n"
     "- \"diffusion\": anything with NO exact renderer — biology anatomy (cell, heart, organs), "
     "real-world scenes, apparatus, ecosystems. Field: caption.\n\n"
     "Return {\"engine\": \"...\", ...fields...}. Base facts on standard curriculum; be exact. "
@@ -1508,9 +1511,21 @@ def _render_flow_matplotlib(mermaid_src: str, out_path: str, cycle: bool = False
                                         shrinkA=0, shrinkB=0))
             if lab:
                 mx, my = (start[0] + end[0]) / 2, (start[1] + end[1]) / 2
-                level = abs(end[0] - start[0]) > abs(end[1] - start[1])
-                ax.text(mx if level else mx + 0.15, my + 0.22 if level else my, lab, fontsize=8.5, color="#475569",
-                        ha="center" if level else "left", va="bottom" if level else "center", zorder=3)
+                if cycle and a in ang and b in ang:
+                    # on the ring: push the label outward from the centre, clear of the curved arrow
+                    d = math.hypot(mx, my) or 1.0
+                    ox, oy = mx / d, my / d
+                    lab_txt = "\n".join(_tw.wrap(lab, 22)[:3])
+                    ax.text(mx + 0.55 * ox, my + 0.45 * oy, lab_txt, fontsize=8.5, color="#475569",
+                            ha="left" if ox > 0.3 else ("right" if ox < -0.3 else "center"),
+                            va="bottom" if oy > 0.3 else ("top" if oy < -0.3 else "center"), zorder=3,
+                            bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.85))
+                else:
+                    level = abs(end[0] - start[0]) > abs(end[1] - start[1])
+                    ax.text(mx if level else mx + 0.15, my + 0.22 if level else my, lab, fontsize=8.5,
+                            color="#475569", ha="center" if level else "left",
+                            va="bottom" if level else "center", zorder=3,
+                            bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.85))
         fig.savefig(out_path, dpi=130, bbox_inches="tight", facecolor="white"); plt.close(fig)
         return True
     except Exception as exc:
