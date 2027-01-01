@@ -196,6 +196,8 @@ try:
     from langchain_openai import ChatOpenAI
     _openai_key = os.environ.get("OPENAI_API_KEY")
     llm_general = ChatOpenAI(model="gpt-4o", temperature=0.3, api_key=_openai_key) if _openai_key else None
+    # Diagrams are facts laid out as steps: they need the strongest model, at temperature 0.
+    llm_diagram = ChatOpenAI(model="gpt-4o", temperature=0, api_key=_openai_key, timeout=40) if _openai_key else None
     if llm_general:
         print("General-knowledge model: OpenAI gpt-4o")
     else:
@@ -214,24 +216,32 @@ def _load_docx_text(path):
         return ""
 
 def classify_science_image(subject: str, ctx: str = "") -> dict:
-    if not (LANGCHAIN_AVAILABLE and (llm_precise or llm)):
+    """The diagram spec (engine, steps, labels, SMILES, equation). Written by GPT-4o where the OpenAI key
+    is set (the core): the small local model wrote cycles and processes with wrong facts (1 Jan: heart,
+    frog, nitrogen). The local model is the fallback, and the only model on a school node."""
+    diagram_model = globals().get("llm_diagram")
+    if not (LANGCHAIN_AVAILABLE and (diagram_model or llm_precise or llm)):
         return {"engine": "diffusion", "caption": subject}
     try:
         from langchain_core.messages import SystemMessage, HumanMessage
         human = f"Request: {subject}"
         if ctx:
             human += f"\n\nCurriculum context (ground facts in this):\n{_clean_pdf_artifacts(ctx)[:1800]}"
-        model = llm_precise or llm
-        resp = model.invoke([
-            SystemMessage(content=_SCIENCE_IMAGE_SYSTEM),
-            HumanMessage(content=human),
-        ])
+        messages = [SystemMessage(content=_SCIENCE_IMAGE_SYSTEM), HumanMessage(content=human)]
+        resp, used = None, "local"
+        if diagram_model is not None:
+            try:
+                resp, used = diagram_model.invoke(messages), "gpt-4o"
+            except Exception as exc:
+                print(f"[image] gpt-4o unavailable ({type(exc).__name__}); using the local model", flush=True)
+        if resp is None:
+            resp = (llm_precise or llm).invoke(messages)
         raw = (resp.content if hasattr(resp, "content") else str(resp)).strip()
         raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw).strip()
         # strict=False: the model often puts real line breaks inside the Mermaid string, which strict JSON
         # refuses ("Invalid control character", core 30 Dec: the carbon cycle went to the image server).
         spec = json.loads(raw, strict=False)
-        print(f"[image] engine={spec.get('engine')}", flush=True)
+        print(f"[image] engine={spec.get('engine')} model={used}", flush=True)
         return spec
     except Exception as exc:
         print(f"[image] classify failed: {exc}")
