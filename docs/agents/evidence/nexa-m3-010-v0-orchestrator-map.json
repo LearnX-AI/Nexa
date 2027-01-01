@@ -435,6 +435,12 @@
       "v1": null,
       "note": "Chemical formulas in diagram labels with subscripts and charges (N2 -> N₂, NO3- -> NO₃⁻); Content & Media Agent.",
       "milestone": "M5"
+    },
+    "_render_equation": {
+      "decision": "refactor",
+      "v1": null,
+      "note": "A balanced chemical equation as text when a reaction cannot be drawn from SMILES (metals, ions); Content & Media Agent.",
+      "milestone": "M5"
     }
   },
   "session_state": {
