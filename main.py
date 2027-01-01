@@ -3701,6 +3701,69 @@ def query_is_about_nexa(message: str) -> bool:
 
     return not faq_residual_tokens(message)
 
+# ---------- HOW TO USE NEXA (exact answers about the chat's own buttons and features) ----------
+# 1 Jan: "How do I upload a document to you?" reached GPT-4o, which said it cannot accept uploads.
+NEXA_HOWTO = [
+    (r"\bas an? pdf\b|\b(download|save|print)\b.{0,30}\b(answer|lesson|plan|quiz|this|it|chat)\b",
+     "Reply to the answer you want (the **\u21a9 reply** arrow under it) and type *\"Give me this as a PDF\"*: I send "
+     "a PDF you can download, print or share."),
+    (r"\b(upload|attach|send|share|add|give)\b.{0,30}\b(document|file|pdf|docx|word|notes?|worksheet|paper)s?\b"
+     r"|\b(document|file|pdf)s?\b.{0,20}\b(upload|attach)",
+     "To share a document with me, click the **\U0001F4CE paperclip** button next to the message box and choose a "
+     "**PDF, Word (.docx) or text (.txt)** file. Its name appears in your message. Then ask about it, for example "
+     "*\"Summarise this document\"*, *\"Make 5 quiz questions from this document\"* or *\"Explain page 2 more "
+     "simply\"*. If you share several, I use the most recent one unless you name another."),
+    (r"\b(link|url|web ?page|website|article)\b.{0,30}\b(read|open|share|send|paste|use|summari[sz]e)"
+     r"|\b(read|open|share|send|paste|summari[sz]e)\b.{0,30}\b(link|url|web ?page|website|article)\b",
+     "To have me read a web page, click the **\U0001F310 globe** button, or simply paste the link into your message, "
+     "then ask, for example *\"Summarise this page\"* or *\"What does this article say about climate change?\"*."),
+    (r"\b(math(s|ematics)?|equation|formula|symbols?)\b.{0,30}\b(type|write|enter|input|mode|keyboard)"
+     r"|\b(type|write|enter)\b.{0,20}\b(equation|formula|fraction|square root|math)",
+     "Click the **\u221ax Mathematics mode** button to type maths with proper symbols (fractions, powers, square "
+     "roots). Click it again to go back to normal typing. You can also just write it, for example *3x^2 - 12 = 0*."),
+    (r"\b(my|chat|conversation) history\b|\b(previous|old|earlier|past)\b.{0,25}\b(chats?|conversations?|sessions?)\b",
+     "Click **History** at the top of this window to see your earlier conversations, newest first, with their dates "
+     "in PNG time. Click one to read it again."),
+    (r"\b(share|send)\b.{0,25}\b(this|the|my|our)?\s*(chat|conversation|answer)\b",
+     "Click **Share** at the top of this window to get a link to this conversation that you can send to someone."),
+    (r"\b(new|fresh|start( a)?( new)?)\b.{0,15}\b(chat|conversation|session|topic)\b",
+     "Click **New** at the top of this window to start a fresh conversation. Your earlier ones stay in History."),
+    (r"\b(reply|respond|quote)\b.{0,30}\b(answer|message|response|part)\b",
+     "Under any of my answers, click the **\u21a9 reply** arrow, then type your question. Your message shows the part "
+     "you are replying to, so I know exactly what you mean."),
+    (r"\b(draw|diagram|graph|chart|picture|image|flowchart)\b.{0,20}\b(can you|how|do you|make)\b"
+     r"|\b(can you|how do i get you to|do you)\b.{0,20}\b(draw|make (a )?(diagram|graph|flowchart))",
+     "I can draw **graphs** (*\"Plot y = x^2 from -5 to 5\"*), **flowcharts and cycles** (*\"Draw a flowchart of the "
+     "water cycle\"*), **molecules** (*\"Draw the structure of glucose\"*) and **chemical reactions** (*\"Draw the "
+     "reaction between zinc and hydrochloric acid\"*). Just ask in the chat."),
+    (r"\b(what can you|what do you|how can you|what are you able)\b.{0,25}\b(do|help)\b"
+     r"|\b(your|nexa'?s?)\s+(features|abilities|capabilities)\b",
+     "I'm **NEXA**, the EduNeX learning assistant. I can:\n\n"
+     "- **explain** any topic in the PNG curriculum, with the sources I used;\n"
+     "- **help teachers** with lesson plans, quizzes and answer keys, rubrics and teaching ideas;\n"
+     "- **solve maths** step by step, and **draw** graphs, flowcharts, molecules and reactions;\n"
+     "- **read your documents** (\U0001F4CE PDF, Word, text) and **web pages** (\U0001F310), and answer from them;\n"
+     "- **find the latest news** online;\n"
+     "- keep your **History**, **Share** a conversation, and turn an answer into a **PDF**.\n\n"
+     "At the schools I keep working even when the internet is down."),
+]
+
+
+def nexa_howto_answer(message: str) -> str:
+    """An exact answer when the message asks HOW TO USE NEXA itself (buttons, uploads, history, ...)."""
+    text = (message or "").lower()
+    if not re.search(r"\b(how|can|where|what|do|does|is|may|could|help)\b", text):
+        return ""
+    about_nexa = re.search(r"\b(you|nexa|this chat|here|the chat|my (chat|history|conversations?))\b", text) or \
+        re.match(r"^\s*(how|where) (do|can|is) (i|my)\b", text)
+    if not about_nexa:
+        return ""
+    for pattern, answer in NEXA_HOWTO:
+        if re.search(pattern, text):
+            return answer
+    return ""
+
+
 def build_nexa_faq_answer(message: str, session_id: Optional[str] = None) -> str:
     if not query_is_about_nexa(message):
         return ""
@@ -6121,6 +6184,12 @@ async def chat_endpoint(request: ChatRequest):
             return _generate_lesson_and_finish(
                 build_lesson_request(spec), access_role, source_text,
                 spec.get("topic", ""), lower_msg, _finish)
+        # ================= HOW TO USE NEXA =================
+        howto = nexa_howto_answer(request.message)
+        if howto:
+            mark_agent(learner_agent(), "NEXA help")
+            print("[answer] NEXA how-to")
+            return _finish(howto)
         # ================= INTENT CLASSIFICATION =================
         intent = classify_intent(
             search_message,
@@ -6323,6 +6392,13 @@ async def chat_endpoint(request: ChatRequest):
                 f"Clean Markdown. {_MATH_FORMAT_RULE} Never mention curriculum material, "
                 "sources, or what any material does or does not contain. If genuinely "
                 "unsure of a fact, say so briefly rather than inventing details. "
+                "You are part of NEXA, which DOES accept documents (the paperclip button: PDF, Word, "
+                "text), reads web pages (the globe button), draws graphs, flowcharts, molecules and "
+                "reactions, and holds the PNG curriculum. Never say you cannot accept uploads, cannot "
+                "see files, or have no access to curriculum documents. If the user asks for a specific "
+                "syllabus item (learning outcomes, content standards, a term's topics) that you were not "
+                "given, say: 'I couldn't find that in the NEXA curriculum library just now. Try naming "
+                "the topic, for example \"learning outcomes for chemical bonding\".' "
                 f"Audience guidance: {build_role_instruction(access_role)}")
             answer = answer_with_history(
                 general_system, request.message, session_id,
