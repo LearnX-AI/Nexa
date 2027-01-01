@@ -453,6 +453,12 @@
       "v1": null,
       "note": "Only a balanced equation is shown for a reaction (Content & Media Agent).",
       "milestone": "M5"
+    },
+    "nexa_howto_answer": {
+      "decision": "refactor",
+      "v1": null,
+      "note": "Exact answers about using NEXA itself (upload, links, maths mode, History, Share, New, reply, PDF, drawing, features), before routing (Student Tutor / Teacher Assistant Agent, NEXA help).",
+      "milestone": "M5"
     }
   },
   "session_state": {
