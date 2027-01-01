@@ -201,6 +201,37 @@ def install_core(app, require_principal) -> None:
                 r.pop("health", None)
         return {"nodes": rows}
 
+    @app.get("/v1/edge/registry")
+    async def edge_registry(school: Optional[str] = None, principal: Principal = Depends(require_principal)):
+        """The national node registry joined with each node's health (NEXA-M6-001). Identity, profile,
+        rollout, trust, versions and health states only: no learner data."""
+        if not (ADMIN_ROLES & set(principal.roles)):
+            raise HTTPException(status_code=403, detail="Not permitted")
+        if "platform_admin" not in principal.roles and "admin" not in principal.roles:
+            school = principal.school_id
+        from .enroll import revocations
+        from .registry import Registry, summary
+        health = core_inbox().fleet(school)          # 503 first when this core serves no school nodes
+        rows = Registry.at(config.EDGE_PACKAGE_DIR).status(health, school,
+                                                           revocations=revocations(config.EDGE_PACKAGE_DIR))
+        return {"summary": summary(rows), "nodes": rows}
+
+    @app.get("/v1/edge/registry/events")
+    async def edge_registry_events(node_id: Optional[str] = None, school: Optional[str] = None, limit: int = 200,
+                                   principal: Principal = Depends(require_principal)):
+        """The registry's audit log: onboarding, changes and offboarding (NEXA-M6-001)."""
+        if not (ADMIN_ROLES & set(principal.roles)):
+            raise HTTPException(status_code=403, detail="Not permitted")
+        from .registry import Registry
+        core_inbox()                                  # 503 when this core serves no school nodes
+        reg = Registry.at(config.EDGE_PACKAGE_DIR)
+        if "platform_admin" not in principal.roles and "admin" not in principal.roles:
+            school = principal.school_id
+            if node_id and (reg.get(node_id) or {}).get("school_id") != school:
+                raise HTTPException(status_code=404, detail="Not found")
+        return {"events": reg.events(node_id=node_id, school_id=school, limit=min(max(limit, 1), 1000)),
+                "chain": reg.verify()}
+
     @app.get("/v1/edge/inbox/status")
     async def edge_inbox_status(school: Optional[str] = None, principal: Principal = Depends(require_principal)):
         if not (ADMIN_ROLES & set(principal.roles)):
