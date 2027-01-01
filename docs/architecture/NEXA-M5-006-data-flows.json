@@ -798,7 +798,8 @@
         "general questions with the recent conversation",
         "text of documents users upload",
         "web page text a user asks about",
-        "asker's role as audience guidance"
+        "asker's role as audience guidance",
+        "diagram requests (the request text and up to 1,800 characters of curriculum text), for the diagram's steps and labels"
       ],
       "purpose": "General, document and web-page answers in the core chat (core.edunex LMS widget); curriculum answers stay on the DGX",
       "sensitivity": "personal-minor",
@@ -812,7 +813,8 @@
         "ChatOpenAI("
       ],
       "enforced_by": [
-        "main.py: llm_general only when OPENAI_API_KEY is set"
+        "main.py: llm_general only when OPENAI_API_KEY is set",
+        "main.py: llm_diagram (gpt-4o, temperature 0) only when OPENAI_API_KEY is set; local model otherwise"
       ],
       "status": "configured",
       "approval": {
