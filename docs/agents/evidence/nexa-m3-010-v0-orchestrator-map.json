@@ -441,6 +441,18 @@
       "v1": null,
       "note": "A balanced chemical equation as text when a reaction cannot be drawn from SMILES (metals, ions); Content & Media Agent.",
       "milestone": "M5"
+    },
+    "_formula_atoms": {
+      "decision": "refactor",
+      "v1": null,
+      "note": "Atom counts of a chemical formula, for the balance check.",
+      "milestone": "M5"
+    },
+    "equation_is_balanced": {
+      "decision": "refactor",
+      "v1": null,
+      "note": "Only a balanced equation is shown for a reaction (Content & Media Agent).",
+      "milestone": "M5"
     }
   },
   "session_state": {

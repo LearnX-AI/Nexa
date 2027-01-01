@@ -96,8 +96,9 @@ _SCIENCE_IMAGE_SYSTEM = (
     "alpha-D-glucose=OC[C@H]1O[C@H](O)[C@H](O)[C@@H](O)[C@@H]1O (use beta unless alpha is asked). "
     "Set \"all_atoms\": true when the request asks for all atoms, hydrogens, or the full "
     "structural/displayed formula.\n"
-    "- \"reaction\": a chemical reaction. Fields: reaction_smiles (reactants>>products), equation "
-    "(the balanced equation as plain text with state symbols, e.g. 'Zn(s) + 2HCl(aq) -> ZnCl2(aq) + H2(g)'), "
+    "- \"reaction\": a chemical reaction. Fields: equation (REQUIRED: the BALANCED molecular equation as "
+    "plain text with coefficients and state symbols, e.g. 'Zn(s) + 2HCl(aq) -> ZnCl2(aq) + H2(g)'; count "
+    "the atoms on both sides before answering), reaction_smiles (reactants>>products), "
     "caption. Example combustion of methane: reaction_smiles C.O=O>>O=C=O.O, equation "
     "'CH4 + 2O2 -> CO2 + 2H2O'. Metals and ions in SMILES go in brackets: [Zn], [Zn+2], [Cl-], [H][H].\n"
     "- \"plot\": a physics/math graph. Fields: plot = {title, xlabel, ylabel, expression "
@@ -1105,6 +1106,55 @@ def build_conversational_reply(message: str, name: str = "", session_id: str = "
     except Exception:
         return "I'm doing well, thanks for asking! What would you like to learn about today?"
 
+def _formula_atoms(formula: str) -> dict:
+    """Atom counts of one formula: 'Ca(OH)2' -> {'Ca': 1, 'O': 2, 'H': 2}. Charges and states are ignored."""
+    f = re.sub(r"\((s|l|g|aq)\)", "", formula)
+    f = re.sub(r"[\^]?\d*[+-]$", "", f.strip())
+    stack = [{}]
+    for tok in re.findall(r"[A-Z][a-z]?|\d+|\(|\)|\[|\]", f):
+        if tok in "([":
+            stack.append({})
+        elif tok in ")]":
+            top = stack.pop()
+            stack[-1]["__group__"] = top
+        elif tok.isdigit():
+            last = stack[-1]
+            if "__group__" in last:
+                for k, v in last.pop("__group__").items():
+                    last[k] = last.get(k, 0) + v * int(tok)
+            elif "__last__" in last:
+                k = last["__last__"]; last[k] += int(tok) - 1
+        else:
+            last = stack[-1]
+            if "__group__" in last:
+                for k, v in last.pop("__group__").items():
+                    last[k] = last.get(k, 0) + v
+            last[tok] = last.get(tok, 0) + 1; last["__last__"] = tok
+    top = stack[0]
+    if "__group__" in top:
+        for k, v in top.pop("__group__").items():
+            top[k] = top.get(k, 0) + v
+    top.pop("__last__", None)
+    return top
+
+
+def equation_is_balanced(equation: str) -> bool:
+    """True when both sides of 'Zn + 2HCl -> ZnCl2 + H2' hold the same atoms (coefficients counted)."""
+    parts = re.split(r"\s*(?:->|\u2192|=>|=)\s*", (equation or "").strip(), maxsplit=1)
+    if len(parts) != 2:
+        return False
+    def side(text):
+        total = {}
+        for term in re.split(r"\s+\+\s+", text.strip()):
+            m = re.match(r"^(\d+)\s*(.+)$", term.strip())
+            k, f = (int(m.group(1)), m.group(2)) if m else (1, term.strip())
+            for el, c in _formula_atoms(f).items():
+                total[el] = total.get(el, 0) + k * c
+        return total
+    left, right = side(parts[0]), side(parts[1])
+    return bool(left) and left == right
+
+
 def _render_equation(equation: str, caption: str, out_path: str) -> bool:
     """A balanced chemical equation as text, with subscripts: for reactions whose structures cannot be
     drawn from SMILES (metals and ions, such as Zn + 2HCl -> ZnCl2 + H2)."""
@@ -1613,8 +1663,15 @@ def render_science_image(subject: str, out_path: str, ctx: str = "") -> dict:
             r"\b(all (the )?atoms|hydrogens?|full structural|displayed formula|structural formula)\b", subject, re.I))
         ok = _render_molecule(spec.get("smiles", ""), caption, out_path, all_atoms)
     elif engine == "reaction":
-        ok = _render_reaction(spec.get("reaction_smiles", ""), out_path) or \
-            _render_equation(spec.get("equation", ""), caption, out_path)
+        # A balanced equation first: a structure drawing shows each substance once, with no coefficients,
+        # so every reaction looked unbalanced (core, 1 Jan: Zn + H+ + Cl- -> Zn2+ + Cl- + Cl- + H2).
+        eq = spec.get("equation", "")
+        if eq and equation_is_balanced(eq):
+            ok = _render_equation(eq, caption, out_path)
+        else:
+            if eq:
+                print(f"[image] equation not balanced, not shown: {eq!r}", flush=True)
+            ok = _render_reaction(spec.get("reaction_smiles", ""), out_path)
     elif engine == "plot":
         ok = _render_plot(spec.get("plot", spec), out_path)
     elif engine == "flow":
