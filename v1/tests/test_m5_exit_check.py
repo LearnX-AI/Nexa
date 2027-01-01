@@ -40,3 +40,9 @@ def test_live_counts_only_trusted_healthy_pilot_schools(tmp_path):
     assert live["schools_healthy_on_m5"] == ["hutjena"]          # pomnsoe never seen, sogeri suspended
     r = m.run(True, d)
     assert r["checks"]["X7"]["schools_demonstrated"] == 1 and "pilot fleet" in m.markdown(r).lower()
+
+
+def test_live_without_the_core_environment_says_so(monkeypatch, capsys):
+    monkeypatch.delenv("NEXA_EDGE_PACKAGE_DIR", raising=False)
+    assert m.main(["--live"]) == 2
+    assert "NEXA_EDGE_PACKAGE_DIR" in capsys.readouterr().out

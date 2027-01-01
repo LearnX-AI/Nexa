@@ -287,3 +287,19 @@ def test_registry_api_is_admin_only_and_school_scoped(tmp_path, monkeypatch):
     assert asyncio.run(get(f"/v1/edge/registry/events?node_id={hut}", ["school_admin"], "sogeri")).status_code == 404
     mine = asyncio.run(get("/v1/edge/registry/events", ["school_admin"], "sogeri")).json()["events"]
     assert {e["school_id"] for e in mine} == {"sogeri"}
+
+
+def test_a_node_on_an_older_school_level_token_is_matched_by_its_host_name(tmp_path):
+    """Hutjena, 1 Jan 2027: its health records arrive under the token subject edge:hutjena (issued before
+    per-node tokens), so the registry showed it twice: 'unregistered' and 'never_seen'."""
+    d = str(tmp_path)
+    reg = Registry.at(d)
+    ib = Inbox(str(tmp_path / "inbox.sqlite"))
+    n = reg.adopt("hutjena", "tegra-ubuntu", actor="sehan")
+    payload = {"schema": "nexa.node-health/1", "school": "hutjena", "node": "tegra-ubuntu",
+               "services": {"nexa": "active"}, "versions": {"code": {"release": "447b837"}}}
+    ib.receive("hutjena:edge:hutjena", "hutjena", "e1", [{"stream": "health", "seq": 1, "id": "h-1",
+                                                          "kind": "node_health", "payload": payload}])
+    (r,) = reg.status(ib.fleet())
+    assert r["node_id"] == n["node_id"] and r["health"] == "ok" and r["code"] == "447b837"
+    assert "legacy_token" in r["flags"] and r["status"] == "ok"

@@ -110,13 +110,13 @@ After the next install, nodes accept that operator's signatures.
 
 **Day to day, at core:**
 ```bash
-E='set -a; . /etc/nexa/knowledge.env; set +a; cd ~/Nexa/Nexa && /home/admin/Nexa/venv-v1/bin/python -m v1.edge.cli'
-$E fleet                                                               # health and versions of every node
-$E admin actions                                                       # what can be done
-$E admin issue --school hutjena --do run_audit --key ~/.ssh/nexa_admin  # runs within about 4 minutes
-$E admin results --school hutjena
-$E release build --commit origin/main --key ~/.ssh/nexa_admin          # then:
-$E admin issue --school hutjena --do update_code --arg release=<release> --key ~/.ssh/nexa_admin
+E() { (set -a; . <(sudo cat /etc/nexa/knowledge.env); set +a; cd ~/Nexa/Nexa && /home/admin/Nexa/venv-v1/bin/python -m v1.edge.cli "$@"); }
+E fleet                                                               # health and versions of every node
+E admin actions                                                       # what can be done
+E admin issue --school hutjena --do run_audit --key ~/.ssh/nexa_admin  # runs within about 4 minutes
+E admin results --school hutjena
+E release build --commit origin/main --key ~/.ssh/nexa_admin          # then:
+E admin issue --school hutjena --do update_code --arg release=<release> --key ~/.ssh/nexa_admin
 ```
 
 ## 5. Threats addressed

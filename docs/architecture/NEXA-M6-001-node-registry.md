@@ -84,17 +84,17 @@ registry add ──► planned ──enroll-code + enroll──► active ──
 ## 4. Operator commands, at core
 
 ```bash
-E='set -a; . /etc/nexa/knowledge.env; set +a; cd ~/Nexa/Nexa && /home/admin/Nexa/venv-v1/bin/python -m v1.edge.cli'
-$E registry                                                  # every node: status, trust, versions, flags
-$E registry --json                                           # the same, with a summary, for dashboards
-$E registry add --school sogeri --node tegra-ubuntu --school-name "Sogeri National High School" --region Central
-$E enroll-code --school sogeri --node tegra-ubuntu           # onboarding continues as in M5-009
-$E registry set sogeri/tegra-ubuntu --cohort canary --reason "first to receive release 2"
-$E registry target pilot 447b837                             # the release the pilot cohort should run
-$E registry suspend sogeri/tegra-ubuntu --reason "node stolen from the library"
-$E registry decommission sogeri/tegra-ubuntu --reason "replaced after water damage"
-$E registry events [sogeri/tegra-ubuntu | --school sogeri]   # the audit log
-$E registry verify                                           # the audit chain is unbroken
+E() { (set -a; . <(sudo cat /etc/nexa/knowledge.env); set +a; cd ~/Nexa/Nexa && /home/admin/Nexa/venv-v1/bin/python -m v1.edge.cli "$@"); }
+E registry                                                  # every node: status, trust, versions, flags
+E registry --json                                           # the same, with a summary, for dashboards
+E registry add --school sogeri --node tegra-ubuntu --school-name "Sogeri National High School" --region Central
+E enroll-code --school sogeri --node tegra-ubuntu           # onboarding continues as in M5-009
+E registry set sogeri/tegra-ubuntu --cohort canary --reason "first to receive release 2"
+E registry target pilot 447b837                             # the release the pilot cohort should run
+E registry suspend sogeri/tegra-ubuntu --reason "node stolen from the library"
+E registry decommission sogeri/tegra-ubuntu --reason "replaced after water damage"
+E registry events [sogeri/tegra-ubuntu | --school sogeri]   # the audit log
+E registry verify                                           # the audit chain is unbroken
 ```
 
 API, for admins only (a school admin sees only their own school):

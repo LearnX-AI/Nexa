@@ -16,7 +16,7 @@ Each check is pass, condition (met where tested, but it needs more sites or a de
 or fail. M5 is technically ready to exit when nothing fails, and complete when every condition is cleared.
 
     python -m v1.tools.m5_exit_check --out ~/nexa-evidence                  # anywhere (CI)
-    (set -a; . /etc/nexa/knowledge.env; set +a; cd ~/Nexa/Nexa && \\
+    (set -a; . <(sudo cat /etc/nexa/knowledge.env); set +a; cd ~/Nexa/Nexa && \\
      /home/admin/Nexa/venv-v1/bin/python -m v1.tools.m5_exit_check --live --out ~/nexa-evidence)   # core
 """
 from __future__ import annotations
@@ -161,7 +161,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--live", action="store_true", help="on core: read the node registry and health records")
     ap.add_argument("--out", default="", help="directory for m5-exit-check.{json,md}")
     a = ap.parse_args(argv)
-    r = run(a.live, os.environ.get("NEXA_EDGE_PACKAGE_DIR", ""))
+    package_dir = os.environ.get("NEXA_EDGE_PACKAGE_DIR", "")
+    if a.live and not package_dir:
+        print("--live needs NEXA_EDGE_PACKAGE_DIR (load /etc/nexa/knowledge.env first); not checking the registry")
+        return 2
+    r = run(a.live, package_dir)
     md = markdown(r)
     print(md)
     if a.out:
