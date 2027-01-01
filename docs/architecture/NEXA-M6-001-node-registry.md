@@ -1,6 +1,6 @@
 # NEXA-M6-001: National school-node registry and fleet coordination
 
-Status: **implemented, awaiting live verification on core**. Code: `v1/edge/registry.py`. Tests:
+Status: **implemented and live on core** (1 Jan 2027; [evidence](evidence/m6-001-registry-core-20270101.md)). Code: `v1/edge/registry.py`. Tests:
 `v1/tests/test_registry_m6_001.py` (12 tests, one per acceptance point and lifecycle path). Data flow: C8 in
 `NEXA-M5-006-data-flows.json`.
 
@@ -124,8 +124,9 @@ API, for admins only (a school admin sees only their own school):
 
 ## 7. Open items
 
-- Adopt Hutjena and register core and the other pilot schools on the live core (section 5), then record the
-  evidence in `evidence/m6-001-registry-core-<date>.md`.
+- Re-enrol Hutjena with a per-node token (after the 4 Jan demo), so that its trust reads `trusted` and the
+  `legacy_token` flag clears.
+- Show trust as not-applicable for the `core` role, which is not enrolled like a school node.
 - Per-node certificates in place of bearer tokens (mTLS). The `trust` field already carries the state, and adding
   certificates would change only where it comes from.
 - Two-person approval for decommissioning. For now, one operator's action is enough.
