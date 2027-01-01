@@ -437,12 +437,17 @@ class Registry:
         targets = self.cohort_targets()
         by_subject: dict[str, dict] = {}
         for h in health_rows:
-            sub = str(h.get("node_id") or "").split(":", 1)[-1]           # inbox key: "<school>:<subject>"
-            if not sub.startswith("edge:"):
-                sub = subject(h.get("school") or "-", h.get("node") or "-")
-            if school_id and (h.get("school") or sub.split(":")[1]) != school_id:
+            # Inbox key: "<school>:<token subject>". A per-node token (M5-009) has the subject
+            # edge:<school>:<host>; an older school-level token has only edge:<school>, so the host
+            # comes from the health record itself.
+            token_sub = str(h.get("node_id") or "").split(":", 1)[-1]
+            parts = token_sub.split(":")
+            school = h.get("school") or (parts[1] if len(parts) > 1 else "-")
+            host = parts[2] if len(parts) > 2 and parts[0] == "edge" else (h.get("node") or "-")
+            if school_id and school != school_id:
                 continue
-            by_subject[sub] = h
+            h = dict(h, legacy_token=not (len(parts) > 2 and parts[0] == "edge"))
+            by_subject[subject(school, host)] = h
         out = []
         every = self.nodes(school_id, include_decommissioned=True)
         for n in [n for n in every if n["state"] != "decommissioned"]:
@@ -488,6 +493,8 @@ class Registry:
             flags.append(row["health"])
         if h and target and row["code"] and row["code"] != target:
             flags.append("drift")
+        if h and h.get("legacy_token"):
+            flags.append("legacy_token")           # a school-level token from before M5-009: re-enrol the node
         row["flags"] = flags
         if "untrusted" in flags or "decommissioned_but_reporting" in flags:
             status = "untrusted"
