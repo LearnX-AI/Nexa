@@ -96,13 +96,16 @@ _SCIENCE_IMAGE_SYSTEM = (
     "alpha-D-glucose=OC[C@H]1O[C@H](O)[C@H](O)[C@@H](O)[C@@H]1O (use beta unless alpha is asked). "
     "Set \"all_atoms\": true when the request asks for all atoms, hydrogens, or the full "
     "structural/displayed formula.\n"
-    "- \"reaction\": a chemical reaction. Fields: reaction_smiles (reactants>>products), caption. "
-    "Example combustion of methane: C.O=O>>O=C=O.O\n"
+    "- \"reaction\": a chemical reaction. Fields: reaction_smiles (reactants>>products), equation "
+    "(the balanced equation as plain text with state symbols, e.g. 'Zn(s) + 2HCl(aq) -> ZnCl2(aq) + H2(g)'), "
+    "caption. Example combustion of methane: reaction_smiles C.O=O>>O=C=O.O, equation "
+    "'CH4 + 2O2 -> CO2 + 2H2O'. Metals and ions in SMILES go in brackets: [Zn], [Zn+2], [Cl-], [H][H].\n"
     "- \"plot\": a physics/math graph. Fields: plot = {title, xlabel, ylabel, expression "
     "(numpy in x, e.g. 'x**2' or 'sin(x)'), xmin, xmax}.\n"
     "- \"flow\": a process/cycle/steps diagram (nitrogen cycle, respiration, food chain). "
     "Fields: mermaid (a valid Mermaid 'flowchart TD' block), caption. Mermaid rules: one link per "
-    "line written exactly as A[Text] --> B[Text]; optional label as A -->|process| B; no styles. "
+    "line written exactly as A[Text] --> B[Text] (plain text in the brackets, never label=\"...\"); "
+    "optional label as A -->|process| B; no styles. Each stage appears once. "
     "For a natural cycle: use the standard textbook stages in order, put the NAME OF THE PROCESS on "
     "each link, and close the loop with a link from the last stage back to the first. A link's label "
     "says what moves matter FROM the stage before TO the stage after; it never describes either stage "
@@ -115,7 +118,12 @@ _SCIENCE_IMAGE_SYSTEM = (
     "CO2; fossil fuels -->|combustion| CO2. Water cycle, exactly: A[Water in oceans, lakes and rivers] "
     "-->|evaporation: Sun heats the water| B[Water vapour in the air]; B -->|condensation: vapour cools| "
     "C[Clouds]; C -->|precipitation: rain, snow, hail| D[Water on land]; D -->|runoff and "
-    "infiltration| A; P[Plants] -->|transpiration| B.\n"
+    "infiltration| A; P[Plants] -->|transpiration| B. Frog life cycle = Egg (spawn) -->|hatching| "
+    "Tadpole -->|metamorphosis: legs grow, lungs develop| Froglet -->|tail absorbed| Young frog -->|"
+    "growth| Adult frog -->|mating and egg-laying| Egg. Blood flow through the heart, exactly in this "
+    "order: Body -->|vena cava| Right atrium -->|tricuspid valve| Right ventricle -->|pulmonary valve, "
+    "pulmonary artery| Lungs -->|pulmonary veins| Left atrium -->|mitral (bicuspid) valve| Left "
+    "ventricle -->|aortic valve, aorta| Body.\n"
     "- \"diffusion\": anything with NO exact renderer — biology anatomy (cell, heart, organs), "
     "real-world scenes, apparatus, ecosystems. Field: caption.\n\n"
     "Return {\"engine\": \"...\", ...fields...}. Base facts on standard curriculum; be exact. "
@@ -1087,11 +1095,35 @@ def build_conversational_reply(message: str, name: str = "", session_id: str = "
     except Exception:
         return "I'm doing well, thanks for asking! What would you like to learn about today?"
 
+def _render_equation(equation: str, caption: str, out_path: str) -> bool:
+    """A balanced chemical equation as text, with subscripts: for reactions whose structures cannot be
+    drawn from SMILES (metals and ions, such as Zn + 2HCl -> ZnCl2 + H2)."""
+    eq = (equation or "").strip()
+    if not eq or len(eq) > 160:
+        return False
+    try:
+        eq = re.sub(r"\s*(->|\u2192|=>|=)\s*", " \u2192 ", eq, count=1)
+        eq = " ".join(chem_subscripts(w) if not w.startswith(("(", "\u2192")) else w for w in eq.split(" "))
+        eq = re.sub(r"\((s|l|g|aq)\)", r"(\1)", eq)
+        fig, ax = plt.subplots(figsize=(max(6, len(eq) * 0.22), 2.2))
+        ax.axis("off")
+        ax.text(0.5, 0.58, eq, ha="center", va="center", fontsize=22, color="#102a2d")
+        if caption:
+            ax.text(0.5, 0.12, caption, ha="center", va="center", fontsize=11, color="#475569")
+        fig.savefig(out_path, dpi=130, bbox_inches="tight", facecolor="white"); plt.close(fig)
+        return True
+    except Exception as exc:
+        print(f"[image] equation render failed: {exc}", flush=True)
+        return False
+
+
 def _render_reaction(reaction_smiles: str, out_path: str) -> bool:
     try:
         from rdkit.Chem import AllChem
         from rdkit.Chem.Draw import rdMolDraw2D
         rxn = AllChem.ReactionFromSmarts(reaction_smiles, useSmiles=True)
+        if rxn is None or rxn.GetNumReactantTemplates() == 0:
+            raise ValueError(f"unreadable reaction {reaction_smiles!r}")
         d = rdMolDraw2D.MolDraw2DCairo(1000, 400)
         d.DrawReaction(rxn)
         d.FinishDrawing()
@@ -1320,6 +1352,8 @@ def _render_plot(spec: dict, out_path: str) -> bool:
         xmin = float(spec.get("xmin", -10)); xmax = float(spec.get("xmax", 10))
         x = np.linspace(xmin, xmax, 400)
         expr = str(spec.get("expression", "x")).replace("^", "**").strip()
+        # The model writes numpy names ("np.log(x)", "math.sqrt(x)"): drop the module prefix before the check.
+        expr = re.sub(r"\b(?:np|numpy|math)\.", "", expr).replace("ln(", "log(")
         # The expression comes from the model: allow only numbers, x, operators and the maths names below.
         if len(expr) > 120 or "__" in expr or not re.fullmatch(r"[0-9x+\-*/(). ,a-z]*", expr) or \
                 set(re.findall(r"[a-z]+", expr)) - {"x", "sin", "cos", "tan", "exp", "log", "sqrt", "pi", "abs", "e"}:
@@ -1397,7 +1431,8 @@ def _render_flow_matplotlib(mermaid_src: str, out_path: str, cycle: bool = False
                 return nid, None
             closer = "".join(mirror[c] for c in reversed(opener))
             body = rest[:-len(closer)] if rest.endswith(closer) else rest.rstrip("])}")
-            return nid, body.strip().strip('"').strip() or None
+            body = re.sub(r'^\s*label\s*=\s*', "", body.strip())      # [label="Frog Egg"] (Graphviz style)
+            return nid, body.strip().strip('"').strip("'").strip() or None
         # -> and ->> are not flowchart Mermaid, but the model writes them (core, 30 Dec): read them too.
         link = r"\s*(?:--\s*([^-|>]+?)\s*-->|-\.+-?>|==+>|-+>>?|---+|-\.-+)\s*(?:\|([^|]*)\|\s*)?"
 
@@ -1553,7 +1588,8 @@ def render_science_image(subject: str, out_path: str, ctx: str = "") -> dict:
             r"\b(all (the )?atoms|hydrogens?|full structural|displayed formula|structural formula)\b", subject, re.I))
         ok = _render_molecule(spec.get("smiles", ""), caption, out_path, all_atoms)
     elif engine == "reaction":
-        ok = _render_reaction(spec.get("reaction_smiles", ""), out_path)
+        ok = _render_reaction(spec.get("reaction_smiles", ""), out_path) or \
+            _render_equation(spec.get("equation", ""), caption, out_path)
     elif engine == "plot":
         ok = _render_plot(spec.get("plot", spec), out_path)
     elif engine == "flow":
@@ -1561,6 +1597,9 @@ def render_science_image(subject: str, out_path: str, ctx: str = "") -> dict:
 
     if ok:
         return {"ready": True, "engine": engine, "caption": caption}
+    if engine in ("molecule", "reaction", "plot", "flow"):
+        # An exact diagram that could not be drawn is not sent on to the AI image server.
+        return {"ready": False, "engine": engine, "failed": True, "caption": caption}
 
     # diffusion fallback (engine==diffusion, or an exact renderer failed)
     prompt = build_curriculum_image_prompt(subject, ctx) if ctx else \
@@ -6363,6 +6402,11 @@ def _exact_science_image(subject: str, session_id: str, _finish):
     out = render_science_image(subject, os.path.join(IMAGE_OUTPUT_DIR, filename), ctx)
     print(f"[image] exact engine={out.get('engine')} ready={out.get('ready')}", flush=True)
     if not out.get("ready"):
+        if out.get("failed"):
+            mark_agent(CONTENT_MEDIA, f"{out.get('engine')} diagram (could not draw)")
+            return _finish("I couldn't draw that diagram correctly this time. Please try again, or word it "
+                           "more simply, for example \"Plot y = x^2 from -5 to 5\" or \"Draw a flowchart of "
+                           "the water cycle\".")
         return None
     IMAGE_STATUS[ts] = "ready"
     mark_agent(CONTENT_MEDIA, f"{out.get('engine')} diagram")
