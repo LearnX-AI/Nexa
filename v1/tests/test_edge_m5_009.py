@@ -24,7 +24,13 @@ def _issue(sub, roles, typ, ttl, extra):
 
 # ---- enrolment -----------------------------------------------------------------------------------
 
+def _registered(d):
+    """NEXA-M6-001: a node is registered at core before it can be enrolled."""
+    from v1.edge.registry import Registry
+    Registry.at(str(d)).register("hutjena", "tegra-ubuntu", actor="sehan")
+
 def test_code_enrols_once_for_one_node_and_never_stores_the_code(tmp_path):
+    _registered(tmp_path)
     code = enroll.make_code(str(tmp_path), "hutjena", "tegra-ubuntu", ttl_s=600, issued_by="sehan")
     assert code.startswith("NX-") and len(code.replace("-", "")) == 22
     stored = " ".join(p.read_text() for p in (tmp_path / "enroll").glob("*.json"))
@@ -38,6 +44,7 @@ def test_code_enrols_once_for_one_node_and_never_stores_the_code(tmp_path):
 
 
 def test_wrong_node_or_expired_code_is_refused_and_spent(tmp_path):
+    _registered(tmp_path)
     code = enroll.make_code(str(tmp_path), "hutjena", "tegra-ubuntu")
     with pytest.raises(enroll.EnrollError, match="another node"):
         enroll.redeem(str(tmp_path), code, "intruder", MASTER, _issue)
@@ -54,6 +61,7 @@ def test_wrong_node_or_expired_code_is_refused_and_spent(tmp_path):
 
 def test_reenrolment_revokes_the_old_nodes_tokens(tmp_path):
     d = str(tmp_path)
+    _registered(d)
     sub = enroll.subject("hutjena", "tegra-ubuntu")
     old_iat = int(time.time()) - 3600
     assert not enroll.token_revoked(d, sub, old_iat)

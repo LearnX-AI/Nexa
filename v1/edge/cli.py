@@ -198,7 +198,11 @@ def _enroll_code(a) -> int:
     """On core NEXA: a one-time code for (re)enrolling a school node (NEXA-M5-009)."""
     from ..knowledge import config
     from .enroll import make_code
-    code = make_code(config.EDGE_PACKAGE_DIR, a.school, a.node, int(a.ttl_min * 60), os.environ.get("USER", ""))
+    try:
+        code = make_code(config.EDGE_PACKAGE_DIR, a.school, a.node, int(a.ttl_min * 60), _actor())
+    except ValueError as exc:
+        print(f"refused: {exc}")
+        return 1
     print(f"enrolment code for {a.school}/{a.node}, valid {a.ttl_min:g} minutes, once:\n\n    {code}\n")
     print("On the node, as root:  edge.cli enroll --code <code>   (read it out or type it; do not email or paste it)")
     return 0
@@ -208,10 +212,110 @@ def _node_revoke(a) -> int:
     """On core NEXA: stop every token of a school node, e.g. when it is lost or replaced (NEXA-M5-009)."""
     from ..knowledge import config
     from .enroll import revoke_before, subject
+    from .registry import Registry
     sub = subject(a.school, a.node)
-    revoke_before(config.EDGE_PACKAGE_DIR, sub, time.time() + 1)
+    now = time.time() + 1
+    revoke_before(config.EDGE_PACKAGE_DIR, sub, now)
+    Registry.at(config.EDGE_PACKAGE_DIR).on_revoked(a.school, a.node, actor=_actor(), at=now)
     print(f"revoked every token of {sub}; enrol a node again with a new code to give it a new token")
     return 0
+
+
+def _actor() -> str:
+    """Who ran the command, for the registry's audit log (the login behind sudo, if any)."""
+    return os.environ.get("SUDO_USER") or os.environ.get("USER") or "unknown"
+
+
+def _registry(a) -> int:
+    """On core NEXA: the national register of school nodes and their lifecycle (NEXA-M6-001)."""
+    from ..knowledge import config
+    from . import registry as R
+    from .enroll import revoke_before, revocations
+    if not config.EDGE_PACKAGE_DIR:
+        print("NEXA_EDGE_PACKAGE_DIR is not set: run this on core NEXA")
+        return 2
+    reg, actor = R.Registry.at(config.EDGE_PACKAGE_DIR), _actor()
+    try:
+        if a.action == "add":
+            n = reg.register(a.school, a.node, actor=actor, role=a.role, hardware=a.hardware, cohort=a.cohort,
+                             capabilities=a.capabilities.split(",") if a.capabilities else None,
+                             school_name=a.school_name, region=a.region, notes=a.notes)
+            print(f"registered {n['node_id']}  {n['school_id']}/{n['hostname']}  {n['role']} {n['hardware']} "
+                  f"cohort={n['cohort']}  state={n['state']}\nNext: edge.cli enroll-code --school {a.school} --node {a.node}")
+        elif a.action == "adopt":
+            n = reg.adopt(a.school, a.node, actor=actor, role=a.role, hardware=a.hardware, cohort=a.cohort,
+                          school_name=a.school_name, region=a.region, notes=a.notes,
+                          enrolled_at=_enrolled_at(config.EDGE_PACKAGE_DIR, a.school, a.node))
+            print(f"adopted {n['node_id']}  {n['school_id']}/{n['hostname']} as active (trust: {R.Registry.trust(n)})")
+        elif a.action == "set":
+            n = reg.update(reg.find(a.ref)["node_id"], actor=actor, cohort=a.cohort, hardware=a.hardware,
+                           capabilities=a.capabilities.split(",") if a.capabilities is not None else None,
+                           school_name=a.school_name, region=a.region, notes=a.notes, reason=a.reason or "")
+            print(json.dumps({k: n[k] for k in ("node_id", "cohort", "hardware", "capabilities")}))
+        elif a.action in ("suspend", "decommission"):
+            if not a.reason:
+                print("--reason is required (it goes in the audit log)")
+                return 2
+            n = reg.find(a.ref)
+            revoke_before(config.EDGE_PACKAGE_DIR, n["subject"], time.time() + 1)     # its tokens stop now
+            n = getattr(reg, a.action)(n["node_id"], actor=actor, reason=a.reason)
+            print(f"{n['node_id']} {n['state']}; every token of {n['subject']} is refused from now on")
+        elif a.action == "reactivate":
+            n = reg.reactivate(reg.find(a.ref)["node_id"], actor=actor, reason=a.reason or "")
+            print(f"{n['node_id']} is planned again; give it a new enrolment code")
+        elif a.action == "target":
+            reg.set_cohort_target(a.cohort_name, a.release or None, actor=actor)
+            print(f"cohort {a.cohort_name} target release: {a.release or '(none)'}")
+        elif a.action == "events":
+            ev = reg.events(node_id=reg.find(a.ref)["node_id"] if a.ref else None, school_id=a.school or None,
+                            limit=a.limit)
+            for e in reversed(ev):
+                print(f"{time.strftime('%Y-%m-%d %H:%M', time.gmtime(e['at']))}  {e['event']:18} "
+                      f"{e['node_id'] or '-':16} {e['school_id'] or '-':10} {e['actor']:10} {json.dumps(e['detail'])[:110]}")
+        elif a.action == "verify":
+            v = reg.verify()
+            print(("OK   " if v["ok"] else "BAD  ") + json.dumps(v))
+            return 0 if v["ok"] else 1
+        else:                                   # list / status
+            from . import web
+            try:
+                health = web.core_inbox().fleet(a.school or None)
+            except Exception:
+                health = []
+            rows = reg.status(health, a.school or None, revocations=revocations(config.EDGE_PACKAGE_DIR))
+            if a.json:
+                print(json.dumps({"summary": R.summary(rows), "nodes": rows}, indent=1))
+                return 0
+            s = R.summary(rows)
+            print(f"{s['nodes']} nodes, {s['schools']} schools; needs attention: {s['needs_attention']}; "
+                  f"status {s['by_status']}; trust {s['by_trust']}")
+            print(f"{'STATUS':13} {'NODE ID':16} {'SCHOOL':10} {'HOST':14} {'HARDWARE':20} {'COHORT':7} {'TRUST':9} "
+                  f"{'LAST':6} {'CODE':10} FLAGS")
+            for r in rows:
+                age = r["age_s"]
+                last = "-" if age is None else f"{age // 60}m" if age < 3600 else f"{age // 3600}h" if age < 172800 \
+                    else f"{age // 86400}d"
+                print(f"{r['status']:13} {r['node_id'] or '-':16} {r['school_id'] or '?':10} {(r['hostname'] or '?')[:14]:14} "
+                      f"{(r['hardware'] or '-')[:20]:20} {r['cohort'] or '-':7} {r['trust']:9} {last:6} "
+                      f"{str(r['code'] or '-')[:10]:10} {','.join(r['flags'])}")
+    except R.RegistryError as exc:
+        print(f"refused: {exc}")
+        return 1
+    return 0
+
+
+def _enrolled_at(package_dir: str, school: str, node: str):
+    """When a node was last enrolled, from the enrolment log (NEXA-M5-009), for adopting it."""
+    p = os.path.join(package_dir, "enroll", "enroll-log.jsonl")
+    at = None
+    try:
+        for ln in open(p):
+            e = json.loads(ln)
+            if e.get("school") == school and e.get("node") == node and e.get("event") == "enrolled":
+                at = e["at"]
+    except OSError:
+        pass
+    return at
 
 
 def _enroll(a) -> int:
@@ -437,6 +541,24 @@ def main() -> int:
     en.add_argument("--code", required=True)
     en.add_argument("--node", default="", help="host name to enrol as (default: this host)")
     en.add_argument("--env", default="/etc/nexa-edge/edge.env")
+    rg = sub.add_parser("registry", help="on core: the national register of school nodes (NEXA-M6-001)")
+    rg.add_argument("action", nargs="?", default="list",
+                    choices=["list", "add", "adopt", "set", "suspend", "reactivate", "decommission", "target",
+                             "events", "verify"])
+    rg.add_argument("ref", nargs="?", default="", help="node id, or school/hostname")
+    rg.add_argument("release", nargs="?", default="", help="with 'target': the release the cohort should run")
+    rg.add_argument("--school", default="")
+    rg.add_argument("--node", default="", help="the node's host name")
+    rg.add_argument("--role", default="mini", choices=["mini", "core"])
+    rg.add_argument("--hardware", default=None)
+    rg.add_argument("--cohort", default=None)
+    rg.add_argument("--capabilities", default=None, help="comma-separated, replaces the approved set")
+    rg.add_argument("--school-name", default=None)
+    rg.add_argument("--region", default=None)
+    rg.add_argument("--notes", default=None)
+    rg.add_argument("--reason", default=None)
+    rg.add_argument("--limit", type=int, default=100)
+    rg.add_argument("--json", action="store_true")
     hp = sub.add_parser("health", help="this node's health record, as sent to core (NEXA-M5-008)")
     hp.add_argument("--send", action="store_true", help="also queue it for core now")
     fp = sub.add_parser("fleet", help="on core: every school node's health and versions (NEXA-M5-008)")
@@ -448,6 +570,16 @@ def main() -> int:
         return _health(a)
     if a.cmd == "enroll-code":
         return _enroll_code(a)
+    if a.cmd == "registry":
+        if a.action in ("add", "adopt"):
+            a.hardware = a.hardware or ("dgx-spark" if a.role == "core" else "jetson-orin-nx-16gb")
+            a.cohort = a.cohort or "pilot"
+            if not (a.school and a.node):
+                print("--school and --node are required")
+                return 2
+        if a.action == "target":
+            a.cohort_name, a.release = a.ref, a.release
+        return _registry(a)
     if a.cmd == "node-revoke":
         return _node_revoke(a)
     if a.cmd == "enroll":

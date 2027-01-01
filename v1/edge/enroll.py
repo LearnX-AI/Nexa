@@ -56,6 +56,11 @@ def make_code(package_dir: str, school: str, node: str, ttl_s: int = 3600, issue
         raise ValueError("school and node must be short names (letters, digits, - _ .)")
     if not 0 < ttl_s <= MAX_CODE_TTL_S:
         raise ValueError(f"the code may be valid for at most {MAX_CODE_TTL_S // 3600} hours")
+    from .registry import Registry, RegistryError
+    try:                                                     # NEXA-M6-001: only registered nodes are enrolled
+        Registry.at(package_dir).on_code_issued(school, node, actor=issued_by, expires_at=time.time() + ttl_s)
+    except RegistryError as exc:
+        raise ValueError(str(exc))
     raw = base64.b32encode(secrets.token_bytes(13)).decode()[:20]          # 100 bits
     code = "NX-" + "-".join(raw[i:i + 5] for i in range(0, 20, 5))
     rec = {"school": school, "node": node, "expires_at": time.time() + ttl_s, "issued_by": issued_by,
@@ -90,14 +95,20 @@ def redeem(package_dir: str, code: str, node: str, master_key: bytes, issue_toke
     if node != rec["node"]:
         raise EnrollError("enrolment code is for another node")
     school = rec["school"]
+    from .registry import Registry
+    reg = Registry.at(package_dir)
+    live = reg.live(school, node)
+    if not live or live["state"] not in ("planned", "active"):
+        raise EnrollError("this node is not registered, or is suspended or decommissioned, at core")
     sub = subject(school, node)
     revoke_before(package_dir, sub, now)                     # the old node's tokens end here
     token = issue_token(sub, ["edge_node"], "service", TOKEN_TTL_S, {"school_id": school})
+    reg.on_enrolled(school, node, actor=rec.get("issued_by") or "", at=now, token_expires_at=now + TOKEN_TTL_S)
     log = {"at": now, "event": "enrolled", "school": school, "node": node, "subject": sub,
            "issued_by": rec.get("issued_by")}
     with open(os.path.join(d, "enroll-log.jsonl"), "a") as fh:
         fh.write(json.dumps(log) + "\n")
-    return {"school_id": school, "subject": sub, "core_token": token,
+    return {"school_id": school, "subject": sub, "node_id": live["node_id"], "core_token": token,
             "sync_key": school_key(master_key, school).hex(), "expires_at": int(now + TOKEN_TTL_S)}
 
 

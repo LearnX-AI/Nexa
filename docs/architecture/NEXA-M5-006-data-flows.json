@@ -823,6 +823,37 @@
         "on": "2026-12-18",
         "confirm": "programme owner in the M5-006 review"
       }
+    },
+    {
+      "id": "C8",
+      "name": "National school-node registry",
+      "direction": "local (central)",
+      "category": "operational",
+      "data": [
+        "node id, school id, host name, school name and region",
+        "platform role, hardware and runtime profile",
+        "rollout cohort, cohort target release and approved capabilities",
+        "lifecycle state, enrolment time, token expiry and revocation time",
+        "audit log of onboarding, changes and offboarding (event, operator login, time, reason)",
+        "joined at read time with E9: health state, last seen, code/chat/package versions, disk and backlog counts"
+      ],
+      "purpose": "Identify every managed node, coordinate rollout, and flag stale, unknown and untrusted nodes (NEXA-M6-001)",
+      "sensitivity": "internal",
+      "treatment": "local-only",
+      "retention_edge": "none: the registry is kept only at core",
+      "retention_central": "node records for the life of the programme; decommissioned records and the audit log kept as history, 7 years (proposed)",
+      "basis": "Operation and security of the service; no learner data. Free text refuses e-mail addresses and phone numbers; operators are recorded by login name",
+      "owner": "NEXA operations",
+      "sync_behaviour": "Not synchronised. Versions and health are read from E9 records already at core; nothing is asked of the node",
+      "endpoints": [
+        "GET /v1/edge/registry",
+        "GET /v1/edge/registry/events"
+      ],
+      "enforced_by": [
+        "v1/edge/registry.py (STATUS_KEYS, _clean_text, hash-chained events)",
+        "v1/edge/enroll.py make_code, redeem (registered nodes only)"
+      ],
+      "status": "enforced"
     }
   ]
 }
