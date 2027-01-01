@@ -1475,6 +1475,21 @@ def _render_flow_matplotlib(mermaid_src: str, out_path: str, cycle: bool = False
             for k in range(len(ids) - 1):
                 lab = (pieces[3 * k + 1] or pieces[3 * k + 2] or "") if 3 * k + 2 < len(pieces) else ""
                 edges.append((ids[k], ids[k + 1], lab.strip()))
+        # The same stage written twice under two ids (core, 1 Jan: "Egg" at the start and "Egg" again at
+        # the end of the frog life cycle) is one stage: merge boxes with the same name, then drop
+        # self-links and repeated links.
+        first_by_name, alias = {}, {}
+        for nid in order:
+            key = re.sub(r"[^a-z0-9]+", " ", labels[nid].lower()).strip()
+            alias[nid] = first_by_name.setdefault(key, nid)
+        if len(first_by_name) < len(order):
+            seen, merged = set(), []
+            for a, b, lab in edges:
+                a, b = alias[a], alias[b]
+                if a != b and (a, b) not in seen:
+                    seen.add((a, b)); merged.append((a, b, lab))
+            edges = merged
+            order = [nid for nid in order if alias[nid] == nid]
         n = len(order)
         if n < 2 or n > 14:
             print(f"[image] flowchart: {n} steps read, not drawn. Source: {src[:300]!r}", flush=True)
